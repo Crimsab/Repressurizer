@@ -763,6 +763,30 @@ fn write_export_bundle(
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowCloseAction {
+    HideToTray,
+    PromptCloseChoice,
+    AllowClose,
+}
+
+pub(crate) fn resolve_window_close_action(
+    setup_complete: bool,
+    minimize_to_tray: bool,
+    tray_close_choice_made: bool,
+) -> WindowCloseAction {
+    if !setup_complete {
+        return WindowCloseAction::AllowClose;
+    }
+    if minimize_to_tray {
+        return WindowCloseAction::HideToTray;
+    }
+    if !tray_close_choice_made {
+        return WindowCloseAction::PromptCloseChoice;
+    }
+    WindowCloseAction::AllowClose
+}
+
 #[tauri::command]
 fn hide_main_window(app: tauri::AppHandle) {
     hide_main_window_handle(&app);
@@ -1146,26 +1170,33 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if read_app_setting_bool("minimizeToTray").unwrap_or(false) {
-                    api.prevent_close();
-                    if let Some(webview_window) =
-                        window.app_handle().get_webview_window(window.label())
-                    {
-                        set_webview_memory_target(&webview_window, true);
-                    }
-                    let _ = window.emit("repressurizer-window-hidden", ());
-                    let _ = window.hide();
-                    return;
-                }
-
-                if !read_app_setting_bool("trayCloseChoiceMade").unwrap_or(false) {
-                    api.prevent_close();
-                    let _ = window.emit("repressurizer-close-requested", ());
-                } else if let Some(runtime) = window
-                    .app_handle()
-                    .try_state::<integration_runtime::IntegrationRuntime>(
+                match resolve_window_close_action(
+                    read_app_setting_bool("setupComplete").unwrap_or(false),
+                    read_app_setting_bool("minimizeToTray").unwrap_or(false),
+                    read_app_setting_bool("trayCloseChoiceMade").unwrap_or(false),
                 ) {
-                    runtime.stop();
+                    WindowCloseAction::HideToTray => {
+                        api.prevent_close();
+                        if let Some(webview_window) =
+                            window.app_handle().get_webview_window(window.label())
+                        {
+                            set_webview_memory_target(&webview_window, true);
+                        }
+                        let _ = window.emit("repressurizer-window-hidden", ());
+                        let _ = window.hide();
+                    }
+                    WindowCloseAction::PromptCloseChoice => {
+                        api.prevent_close();
+                        let _ = window.emit("repressurizer-close-requested", ());
+                    }
+                    WindowCloseAction::AllowClose => {
+                        if let Some(runtime) = window
+                            .app_handle()
+                            .try_state::<integration_runtime::IntegrationRuntime>(
+                        ) {
+                            runtime.stop();
+                        }
+                    }
                 }
             }
         })

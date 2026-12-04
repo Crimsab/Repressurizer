@@ -1,4 +1,6 @@
 const RELEASE_HIGHLIGHTS: Record<string, string> = {
+  "0.8.10":
+    "This maintenance update fixes startup recovery when a Steam Web API key is invalid or revoked: Repressurizer now reports clear HTTP errors instead of generic JSON decode failures, lets you open Settings (starting on the Steam Web API key) or reset setup directly from the load-error screen with automatic reload after saving, fixes the window close button on startup and error screens, and updates vulnerable Rust dependencies (cookie and url).",
   "0.8.9":
     "This update brings Steam reviews back: Valve retired the old reviews endpoint in October, so Repressurizer now uses Steam's new reviews API. The list view gains Steam review, review count and HLTB columns you can sort by, and game details show the Steam review label.",
   "0.8.8":

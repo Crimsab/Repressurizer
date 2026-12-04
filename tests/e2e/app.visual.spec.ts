@@ -3082,7 +3082,7 @@ test("opens organized settings tabs, automation logs, and Steam controls without
   await expect(settingsDialog.getByText("Steam Web API Key", { exact: true })).toBeVisible();
   const steamPanelBox = await settingsPanel.boundingBox();
   expect(Math.abs((steamPanelBox?.height ?? 0) - (initialPanelBox?.height ?? 0))).toBeLessThanOrEqual(1);
-  const apiKeyInput = settingsDialog.locator('input[type="password"]').last();
+  const apiKeyInput = settingsDialog.getByLabel("Steam Web API Key");
   const apiSaveButton = settingsDialog.getByRole("button", { name: "Save", exact: true });
   await expect(apiSaveButton).toBeVisible();
   const apiInputBox = await apiKeyInput.boundingBox();

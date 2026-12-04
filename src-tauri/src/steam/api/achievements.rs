@@ -1,10 +1,22 @@
+use reqwest::StatusCode;
 use serde::Deserialize;
 use std::collections::HashMap;
 
 use crate::http_policy::{client_for_scope, HttpProxyScope};
 
 use super::types::{AchievementInfo, AchievementSummary};
-use super::utils::request_error;
+use super::utils::{check_steam_web_api_status, request_error};
+
+fn check_achievements_status(status: StatusCode, context: &str) -> Result<(), String> {
+    if matches!(
+        status,
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
+    ) || status.is_server_error()
+    {
+        check_steam_web_api_status(status, context)?;
+    }
+    Ok(())
+}
 
 #[derive(Debug, Deserialize)]
 struct PlayerAchievementsResponse {
@@ -55,16 +67,20 @@ pub async fn fetch_achievements(
     steam_id64: String,
     app_id: u64,
 ) -> Result<AchievementSummary, String> {
+    let key = api_key.trim();
+    let steam_id = steam_id64.trim();
     let client = client_for_scope(HttpProxyScope::SteamApi, None)?;
 
     // Fetch player achievements
     let player_resp = client
         .get("https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/")
-        .query(&[("key", api_key.as_str()), ("steamid", steam_id64.as_str())])
+        .query(&[("key", key), ("steamid", steam_id)])
         .query(&[("appid", app_id)])
         .send()
         .await
         .map_err(|error| request_error("Failed to fetch achievements", error))?;
+
+    check_achievements_status(player_resp.status(), "Steam achievements request")?;
 
     let player_text = player_resp
         .text()
@@ -90,11 +106,13 @@ pub async fn fetch_achievements(
     // Fetch schema for names/descriptions/icons
     let schema_resp = client
         .get("https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/")
-        .query(&[("key", api_key.as_str())])
+        .query(&[("key", key)])
         .query(&[("appid", app_id)])
         .send()
         .await
         .map_err(|error| request_error("Failed to fetch schema", error))?;
+
+    check_achievements_status(schema_resp.status(), "Steam achievement schema request")?;
 
     let schema_text = schema_resp
         .text()
@@ -160,15 +178,19 @@ pub async fn fetch_achievements_summary(
     steam_id64: String,
     app_id: u64,
 ) -> Result<(u32, u32), String> {
+    let key = api_key.trim();
+    let steam_id = steam_id64.trim();
     let client = client_for_scope(HttpProxyScope::SteamApi, None)?;
 
     let resp = client
         .get("https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/")
-        .query(&[("key", api_key.as_str()), ("steamid", steam_id64.as_str())])
+        .query(&[("key", key), ("steamid", steam_id)])
         .query(&[("appid", app_id)])
         .send()
         .await
         .map_err(|error| request_error("Failed to fetch achievements", error))?;
+
+    check_achievements_status(resp.status(), "Steam achievements request")?;
 
     let text = resp
         .text()

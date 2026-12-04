@@ -3,7 +3,11 @@ use serde::Deserialize;
 use crate::http_policy::{client_for_scope, HttpProxyScope};
 
 use super::types::{OwnedGame, SteamAppListItem};
-use super::utils::request_error;
+use super::utils::{
+    check_steam_web_api_body, check_steam_web_api_status, request_error, steam_api_url,
+};
+
+const STEAM_API_BASE_URL: &str = "https://api.steampowered.com";
 
 #[derive(Debug, Deserialize)]
 struct OwnedGamesResponse {
@@ -34,11 +38,35 @@ pub(super) struct SteamAppListInner {
 
 pub async fn fetch_library(api_key: String, steam_id64: String) -> Result<Vec<OwnedGame>, String> {
     let client = client_for_scope(HttpProxyScope::SteamApi, None)?;
+    fetch_library_from_base(&client, STEAM_API_BASE_URL, &api_key, &steam_id64).await
+}
+
+pub(super) async fn fetch_library_from_base(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: &str,
+    steam_id64: &str,
+) -> Result<Vec<OwnedGame>, String> {
+    let key = api_key.trim();
+    if key.is_empty() {
+        return Err(
+            "Steam Web API key is missing. Update your Steam Web API key in Settings.".to_string(),
+        );
+    }
+
+    let steam_id = steam_id64.trim();
+    if steam_id.is_empty() {
+        return Err(
+            "Steam ID64 is missing. Check your Steam account settings or re-run setup.".to_string(),
+        );
+    }
+
+    let url = steam_api_url(base_url, "IPlayerService/GetOwnedGames/v1/");
     let response = client
-        .get("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/")
+        .get(url)
         .query(&[
-            ("key", api_key.as_str()),
-            ("steamid", steam_id64.as_str()),
+            ("key", key),
+            ("steamid", steam_id),
             ("include_appinfo", "1"),
             ("include_played_free_games", "1"),
             ("format", "json"),
@@ -47,10 +75,18 @@ pub async fn fetch_library(api_key: String, steam_id64: String) -> Result<Vec<Ow
         .await
         .map_err(|error| request_error("HTTP request failed", error))?;
 
-    let data: OwnedGamesResponse = response
-        .json()
+    let status = response.status();
+    check_steam_web_api_status(status, "Steam library request")?;
+
+    let text = response
+        .text()
         .await
-        .map_err(|error| request_error("Failed to parse response", error))?;
+        .map_err(|error| request_error("Failed to read Steam library response", error))?;
+
+    check_steam_web_api_body(&text, "Steam library request")?;
+
+    let data: OwnedGamesResponse = serde_json::from_str(&text)
+        .map_err(|error| format!("Failed to parse Steam library response: {error}"))?;
 
     Ok(data
         .response
@@ -90,14 +126,14 @@ pub async fn fetch_steam_app_list(api_key: String) -> Result<Vec<SteamAppListIte
             .map_err(|error| request_error("Steam app list request failed", error))?;
 
         let status = response.status();
+        check_steam_web_api_status(status, "Steam app list request")?;
+
         let text = response
             .text()
             .await
             .map_err(|error| request_error("Failed to read Steam app list response", error))?;
 
-        if !status.is_success() {
-            return Err(format!("Steam app list returned status {status}"));
-        }
+        check_steam_web_api_body(&text, "Steam app list request")?;
 
         let page: SteamAppListResponse = serde_json::from_str(&text)
             .map_err(|e| format!("Failed to parse Steam app list: {}", e))?;

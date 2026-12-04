@@ -1,6 +1,6 @@
 use super::{
-    preserve_newer_automation_status, read_optional_text_file, should_sync_app_data,
-    validate_app_data_key,
+    preserve_newer_automation_status, read_optional_text_file, resolve_window_close_action,
+    should_sync_app_data, validate_app_data_key, WindowCloseAction,
 };
 use crate::app_data::write_text_file_atomic_validated;
 
@@ -160,4 +160,32 @@ fn settings_save_preserves_newer_automation_status() {
     assert_eq!(incoming["automationPublishLastStatus"], "success");
     assert_eq!(incoming["automationPublishLastMessage"], "Published");
     assert_eq!(incoming["automationPublishLogs"][0]["status"], "success");
+}
+
+#[test]
+fn window_close_action_allows_close_before_setup_and_respects_tray_preferences() {
+    assert_eq!(
+        resolve_window_close_action(false, false, false),
+        WindowCloseAction::AllowClose
+    );
+    assert_eq!(
+        resolve_window_close_action(false, true, false),
+        WindowCloseAction::AllowClose
+    );
+    assert_eq!(
+        resolve_window_close_action(true, false, false),
+        WindowCloseAction::PromptCloseChoice
+    );
+    assert_eq!(
+        resolve_window_close_action(true, false, true),
+        WindowCloseAction::AllowClose
+    );
+    assert_eq!(
+        resolve_window_close_action(true, true, false),
+        WindowCloseAction::HideToTray
+    );
+    assert_eq!(
+        resolve_window_close_action(true, true, true),
+        WindowCloseAction::HideToTray
+    );
 }
