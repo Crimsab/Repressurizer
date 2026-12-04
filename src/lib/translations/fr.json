@@ -2584,5 +2584,18 @@
   "deck.travelReset": "Effacer les détails locaux",
   "deck.travelYes": "Oui",
   "deck.travelNo": "Non",
-  "deck.travelSaved": "Enregistré localement. Recréez le pack pour appliquer les modifications."
+  "deck.travelSaved": "Enregistré localement. Recréez le pack pour appliquer les modifications.",
+  "app.error.continueOffline": "Continuer hors ligne",
+  "app.error.continueOfflineCached": "Continuer hors ligne ({count})",
+  "app.error.offlineEmpty": "Aucune bibliothèque Steam locale ou en cache trouvée pour le mode hors ligne.",
+  "app.offline.loaded": "{count} jeux chargés en mode hors ligne.",
+  "settings.apiKey.test": "Tester",
+  "settings.apiKey.testing": "Test en cours...",
+  "settings.apiKey.testMissing": "Saisissez une clé API Steam Web à tester.",
+  "settings.apiKey.testValid": "La clé API fonctionne pour {name} ({count} jeux trouvés).",
+  "settings.apiKey.testPrivate": "La clé API fonctionne pour {name}, mais Steam a renvoyé 0 jeu (les détails des jeux sont peut-être privés).",
+  "settings.apiKey.testFailed": "Échec du test de la clé API : {error}",
+  "settings.accountSwitch.action": "Changer de compte",
+  "settings.accountSwitch.current": "Actuel",
+  "settings.accountSwitch.none": "Aucun compte Steam local détecté."
 }

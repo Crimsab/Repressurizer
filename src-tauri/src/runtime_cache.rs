@@ -85,7 +85,7 @@ fn diagnostics_payload(steam_path: &str, steam_id3: &str, steam_id64: &str) -> s
     };
 
     serde_json::json!({
-        "generated_at": chrono::Utc::now().to_rfc3339(),
+        "generated_at": crate::time_util::now_rfc3339(),
         "app": {
             "name": app_channel::app_display_name(),
             "version": app_channel::app_version(),

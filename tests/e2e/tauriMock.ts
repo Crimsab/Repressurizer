@@ -589,6 +589,17 @@ export async function installTauriMock(page: Page) {
           }
           case "fetch_library":
             return games;
+          case "test_steam_api_key": {
+            const key = String(args?.apiKey ?? "").trim();
+            if (!key) {
+              throw new Error("Steam Web API key is required.");
+            }
+            return {
+              persona_name: readSettings().steamPersonaName || "DemoUser",
+              game_count: games.length,
+              library_likely_private: false,
+            };
+          }
           case "load_installed_library":
             return [632470, 1145360, 39140];
           case "load_storage_inventory":
@@ -823,10 +834,12 @@ export async function installTauriMock(page: Page) {
                 3280350: { main_story: 40, main_extra: 60, completionist: 100 },
               })
             );
-          case "load_app_data":
-            if (args?.key === "steam_family.json")
+          case "load_app_data": {
+            const key = String(args?.key ?? "");
+            if (key === "steam_family.json")
               return JSON.stringify(familyCache);
-            return appData[String(args?.key ?? "")] ?? null;
+            return appData[key] ?? window.localStorage.getItem(`repressurizer-app-data:${key}`);
+          }
           case "save_app_data":
             if (args?.key && typeof args.data === "string") {
               appData[String(args.key)] = args.data;

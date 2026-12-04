@@ -15,6 +15,7 @@ import {
   createManualBackup,
   loadCollections,
   getCacheInfo,
+  testSteamApiKey,
 } from "../../lib/tauri";
 import type { CacheInfo } from "../../lib/tauri";
 import type {
@@ -103,6 +104,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
   const setCollections = useCategoryStore((s) => s.setCollections);
 
   const [apiKey, setApiKey] = useState(settings.apiKey);
+  const [testingApiKey, setTestingApiKey] = useState(false);
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [loadingBackups, setLoadingBackups] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -211,6 +213,32 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
     setMessage(t("settings.apiKey.saved"), 2000);
   };
 
+  const handleTestApiKey = async () => {
+    const trimmed = apiKey.trim();
+    if (!trimmed) {
+      setMessage(t("settings.apiKey.testMissing"));
+      return;
+    }
+    setTestingApiKey(true);
+    setMessage("");
+    try {
+      const result = await testSteamApiKey(trimmed, settings.steamId64);
+      if (result.persona_name && !settings.steamPersonaName) {
+        settings.setSettings({ steamPersonaName: result.persona_name });
+      }
+      const name = result.persona_name || settings.steamPersonaName || settings.steamId64;
+      if (result.library_likely_private) {
+        setMessage(t("settings.apiKey.testPrivate", { name }), 8000);
+      } else {
+        setMessage(t("settings.apiKey.testValid", { name, count: result.game_count }), 6000);
+      }
+    } catch (e) {
+      setMessage(t("settings.apiKey.testFailed", { error: String(e) }), 8000);
+    } finally {
+      setTestingApiKey(false);
+    }
+  };
+
   const handleRefreshSteamAppIndex = async () => {
     setMessage("");
     try {
@@ -286,7 +314,8 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
           t("settings.user"),
           t("settings.steamId64"),
           t("settings.library"),
-          "profile account steam path library",
+          t("settings.accountSwitch.action"),
+          "profile account switch user steam path library",
         ],
       },
       {
@@ -724,7 +753,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
           {(["general", "steam", "automation", "data", "tools", "about"] as SettingsTab[]).includes(tab) && (
             <div className="space-y-6">
               {isSectionVisible("overview") && (
-                <CoreSettingsSection section="overview" gameCount={gameCount} />
+                <CoreSettingsSection section="overview" gameCount={gameCount} onAccountSwitched={onClose} />
               )}
 
               {isSectionVisible("background") && <BackgroundSettingsSection />}
@@ -750,6 +779,14 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
                       className="h-10 w-full rounded-lg border border-repressurizer-border bg-repressurizer-bg pl-9 pr-3 text-sm text-repressurizer-text placeholder:text-repressurizer-text-faint transition-colors focus:border-repressurizer-accent focus:outline-none"
                     />
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => { void handleTestApiKey(); }}
+                    disabled={testingApiKey || !apiKey.trim()}
+                    className="btn-press h-10 rounded-lg border border-repressurizer-border bg-repressurizer-bg px-4 text-sm font-medium text-repressurizer-text transition-colors hover:bg-repressurizer-surface-hover disabled:opacity-40"
+                  >
+                    {testingApiKey ? t("settings.apiKey.testing") : t("settings.apiKey.test")}
+                  </button>
                   <button
                     type="button"
                     onClick={handleSaveApiKey}

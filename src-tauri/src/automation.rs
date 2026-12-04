@@ -4,12 +4,13 @@ use crate::http_policy::{
     client_builder_for_scope, configure_http_policy, HttpProxyScope, ProxySettings,
 };
 use crate::steam::{api, collections};
-use chrono::{SecondsFormat, Utc};
+use crate::time_util;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use time::{Duration as TimeDuration, OffsetDateTime};
 
 mod snapshot;
 use snapshot::build_snapshot;
@@ -190,7 +191,7 @@ pub fn start_worker(_app: tauri::AppHandle) {
                 Some(RETRY_DELAY)
             } else {
                 match settings {
-                    Ok(ref settings) => next_publish_delay(settings, Utc::now()),
+                    Ok(ref settings) => next_publish_delay(settings, time_util::now_utc()),
                     Err(_) => None,
                 }
             };
@@ -217,10 +218,7 @@ pub fn start_worker(_app: tauri::AppHandle) {
     });
 }
 
-fn next_publish_delay(
-    settings: &AutomationSettings,
-    now: chrono::DateTime<Utc>,
-) -> Option<Duration> {
+fn next_publish_delay(settings: &AutomationSettings, now: OffsetDateTime) -> Option<Duration> {
     if !settings.setup_complete
         || !settings.automation_publish_enabled
         || settings.automation_publish_url.trim().is_empty()
@@ -238,10 +236,12 @@ fn next_publish_delay(
         return Some(Duration::ZERO);
     };
     let hours = settings.automation_publish_interval_hours.clamp(1, 8_760) as i64;
-    (base + chrono::Duration::hours(hours) - now)
-        .to_std()
-        .ok()
-        .or(Some(Duration::ZERO))
+    let remaining = (base + TimeDuration::hours(hours)) - now;
+    if remaining.is_positive() {
+        remaining.try_into().ok().or(Some(Duration::ZERO))
+    } else {
+        Some(Duration::ZERO)
+    }
 }
 
 pub fn trigger_publish_now() {
@@ -440,13 +440,11 @@ async fn post_json(url: &str, body: &str, bearer_token: Option<&str>) -> Result<
 }
 
 fn publish_due(settings: &AutomationSettings) -> bool {
-    next_publish_delay(settings, Utc::now()).is_some_and(|delay| delay.is_zero())
+    next_publish_delay(settings, time_util::now_utc()).is_some_and(|delay| delay.is_zero())
 }
 
-fn parse_timestamp(value: &str) -> Option<chrono::DateTime<Utc>> {
-    chrono::DateTime::parse_from_rfc3339(value)
-        .ok()
-        .map(|date| date.with_timezone(&Utc))
+fn parse_timestamp(value: &str) -> Option<OffsetDateTime> {
+    time_util::parse_rfc3339_utc(value)
 }
 
 fn read_settings_value() -> Result<Value, String> {
@@ -475,7 +473,7 @@ fn save_status(
     http_status: u16,
     checksum: Option<String>,
 ) -> Result<(), String> {
-    let timestamp = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+    let timestamp = time_util::now_rfc3339_millis();
     crate::update_settings_json(move |settings| {
         apply_status_update(settings, status, message, http_status, checksum, &timestamp)
     })
@@ -557,16 +555,14 @@ fn iso_from_steam_timestamp(timestamp: u64) -> Option<String> {
     if timestamp == 0 {
         return None;
     }
-    chrono::DateTime::<Utc>::from_timestamp(timestamp as i64, 0)
-        .map(|date| date.to_rfc3339_opts(SecondsFormat::Millis, true))
+    time_util::from_unix_secs(timestamp as i64).map(time_util::format_rfc3339_millis)
 }
 
 fn iso_from_millis(timestamp: u64) -> Option<String> {
     if timestamp == 0 {
         return None;
     }
-    chrono::DateTime::<Utc>::from_timestamp_millis(timestamp as i64)
-        .map(|date| date.to_rfc3339_opts(SecondsFormat::Millis, true))
+    time_util::from_unix_millis(timestamp as i64).map(time_util::format_rfc3339_millis)
 }
 
 fn steam_tail(steam_id64: &str) -> Option<String> {
@@ -731,20 +727,22 @@ mod scheduling_tests {
     #[test]
     fn disabled_workers_have_no_poll_deadline() {
         assert_eq!(
-            next_publish_delay(&AutomationSettings::default(), Utc::now()),
+            next_publish_delay(&AutomationSettings::default(), time_util::now_utc()),
             None
         );
     }
     #[test]
     fn a_recent_failed_or_unchanged_attempt_prevents_an_immediate_retry_loop() {
-        let now = Utc::now();
+        let now = time_util::now_utc();
         let settings = AutomationSettings {
             setup_complete: true,
             automation_publish_enabled: true,
             automation_publish_url: "https://example.test".into(),
             automation_publish_interval_hours: 1,
-            automation_publish_last_published_at: (now - chrono::Duration::days(2)).to_rfc3339(),
-            automation_publish_last_attempted_at: now.to_rfc3339(),
+            automation_publish_last_published_at: time_util::format_rfc3339(
+                now - TimeDuration::days(2),
+            ),
+            automation_publish_last_attempted_at: time_util::format_rfc3339(now),
             ..Default::default()
         };
         let delay = next_publish_delay(&settings, now).unwrap();

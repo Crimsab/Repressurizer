@@ -1,5 +1,5 @@
 use super::collections::SteamCollection;
-use chrono::Utc;
+use crate::time_util;
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -68,7 +68,7 @@ pub fn save_shortcuts(
         return Ok(0);
     }
 
-    let timestamp = Utc::now().format("%Y%m%d_%H%M%S");
+    let timestamp = time_util::now_compact_timestamp();
     let backup = path.with_file_name(format!("shortcuts.backup-{timestamp}.vdf"));
     let _ = fs::copy(&path, backup);
 

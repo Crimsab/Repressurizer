@@ -16,7 +16,7 @@ pub(super) fn build_achievement_backup(
         app_id,
         action: action.to_string(),
         phase: phase.to_string(),
-        captured_at: chrono::Utc::now().to_rfc3339(),
+        captured_at: crate::time_util::now_rfc3339(),
         can_restore_unlock_times: false,
         note: "Steamworks exposes unlock timestamps for backup/reference, but does not expose a public API to set or restore original unlock timestamps.".to_string(),
         achievements,

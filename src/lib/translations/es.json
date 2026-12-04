@@ -2584,5 +2584,18 @@
   "deck.travelReset": "Borrar detalles locales",
   "deck.travelYes": "Sí",
   "deck.travelNo": "No",
-  "deck.travelSaved": "Guardado localmente. Genera de nuevo el paquete para aplicar los cambios."
+  "deck.travelSaved": "Guardado localmente. Genera de nuevo el paquete para aplicar los cambios.",
+  "app.error.continueOffline": "Continuar sin conexión",
+  "app.error.continueOfflineCached": "Continuar sin conexión ({count})",
+  "app.error.offlineEmpty": "No se encontró ninguna biblioteca de Steam local ni en caché para el modo sin conexión.",
+  "app.offline.loaded": "Se cargaron {count} juegos en modo sin conexión.",
+  "settings.apiKey.test": "Probar",
+  "settings.apiKey.testing": "Probando...",
+  "settings.apiKey.testMissing": "Introduce una clave de Steam Web API para probar.",
+  "settings.apiKey.testValid": "La clave API funciona para {name} ({count} juegos encontrados).",
+  "settings.apiKey.testPrivate": "La clave API funciona para {name}, pero Steam devolvió 0 juegos (los detalles de juegos pueden ser privados).",
+  "settings.apiKey.testFailed": "Error al probar la clave API: {error}",
+  "settings.accountSwitch.action": "Cambiar cuenta",
+  "settings.accountSwitch.current": "Actual",
+  "settings.accountSwitch.none": "No se detectaron cuentas locales de Steam."
 }

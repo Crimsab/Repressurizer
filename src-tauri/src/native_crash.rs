@@ -62,7 +62,7 @@ fn write_panic_report(panic_info: &std::panic::PanicHookInfo<'_>) -> Result<(), 
     let report = NativeCrashReport {
         schema: "repressurizer.native-crash".to_string(),
         version: 1,
-        captured_at: chrono::Utc::now().to_rfc3339(),
+        captured_at: crate::time_util::now_rfc3339(),
         platform: std::env::consts::OS.to_string(),
         app_version: crate::app_channel::app_version().to_string(),
         kind: "rust-panic".to_string(),
@@ -73,7 +73,7 @@ fn write_panic_report(panic_info: &std::panic::PanicHookInfo<'_>) -> Result<(), 
     };
     let file_name = format!(
         "repressurizer-panic-{}.json",
-        chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ")
+        crate::time_util::now_compact_timestamp_millis_utc()
     );
     let serialized = serde_json::to_vec_pretty(&report).map_err(|error| error.to_string())?;
     fs::write(report_directory.join(file_name), serialized).map_err(|error| error.to_string())?;
@@ -109,7 +109,7 @@ fn summarize_reports(directory: &Path) -> NativeCrashSummary {
             Some(mut report)
                 if report.schema == "repressurizer.native-crash"
                     && report.version == 1
-                    && chrono::DateTime::parse_from_rfc3339(&report.captured_at).is_ok() =>
+                    && crate::time_util::parse_rfc3339_utc(&report.captured_at).is_some() =>
             {
                 if !matches!(report.platform.as_str(), "windows" | "linux" | "macos") {
                     report.platform = "unknown".to_string();

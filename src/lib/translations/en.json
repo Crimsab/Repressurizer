@@ -2584,5 +2584,18 @@
   "deck.travelReset": "Clear local details",
   "deck.travelYes": "Yes",
   "deck.travelNo": "No",
-  "deck.travelSaved": "Saved locally. Rebuild the pack to apply changes."
+  "deck.travelSaved": "Saved locally. Rebuild the pack to apply changes.",
+  "app.error.continueOffline": "Continue offline",
+  "app.error.continueOfflineCached": "Continue offline ({count})",
+  "app.error.offlineEmpty": "No cached or local Steam library found for offline mode.",
+  "app.offline.loaded": "Loaded {count} games in offline mode.",
+  "settings.apiKey.test": "Test",
+  "settings.apiKey.testing": "Testing...",
+  "settings.apiKey.testMissing": "Enter a Steam Web API key to test.",
+  "settings.apiKey.testValid": "API key works for {name} ({count} games found).",
+  "settings.apiKey.testPrivate": "API key works for {name}, but Steam returned 0 games (Game details may be private).",
+  "settings.apiKey.testFailed": "API key test failed: {error}",
+  "settings.accountSwitch.action": "Switch account",
+  "settings.accountSwitch.current": "Current",
+  "settings.accountSwitch.none": "No local Steam accounts detected."
 }

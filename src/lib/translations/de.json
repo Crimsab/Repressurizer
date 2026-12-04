@@ -2584,5 +2584,18 @@
   "deck.travelReset": "Lokale Details löschen",
   "deck.travelYes": "Ja",
   "deck.travelNo": "Nein",
-  "deck.travelSaved": "Lokal gespeichert. Erstelle das Paket neu, um Änderungen anzuwenden."
+  "deck.travelSaved": "Lokal gespeichert. Erstelle das Paket neu, um Änderungen anzuwenden.",
+  "app.error.continueOffline": "Offline fortfahren",
+  "app.error.continueOfflineCached": "Offline fortfahren ({count})",
+  "app.error.offlineEmpty": "Keine zwischengespeicherte oder lokale Steam-Bibliothek für den Offline-Modus gefunden.",
+  "app.offline.loaded": "{count} Spiele im Offline-Modus geladen.",
+  "settings.apiKey.test": "Testen",
+  "settings.apiKey.testing": "Wird getestet...",
+  "settings.apiKey.testMissing": "Gib einen Steam-Web-API-Schlüssel zum Testen ein.",
+  "settings.apiKey.testValid": "API-Schlüssel funktioniert für {name} ({count} Spiele gefunden).",
+  "settings.apiKey.testPrivate": "API-Schlüssel funktioniert für {name}, aber Steam hat 0 Spiele zurückgegeben (Spieldetails sind möglicherweise privat).",
+  "settings.apiKey.testFailed": "API-Schlüssel-Test fehlgeschlagen: {error}",
+  "settings.accountSwitch.action": "Konto wechseln",
+  "settings.accountSwitch.current": "Aktuell",
+  "settings.accountSwitch.none": "Keine lokalen Steam-Konten erkannt."
 }

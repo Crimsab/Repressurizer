@@ -1,9 +1,9 @@
-use chrono::DateTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 pub const LIBRARY_SNAPSHOT_SCHEMA_VERSION: &str = "repressurizer.library-snapshot.v1";
 pub const LIBRARY_SNAPSHOT_CHECKSUM_ALGORITHM: &str = "fnv1a32";
@@ -837,7 +837,7 @@ fn push_issue(
 }
 
 fn is_rfc3339(value: &str) -> bool {
-    DateTime::parse_from_rfc3339(value).is_ok()
+    OffsetDateTime::parse(value, &Rfc3339).is_ok()
 }
 
 fn check_optional_non_negative(

@@ -1,5 +1,5 @@
+use crate::time_util;
 use base64::Engine;
-use chrono::Utc;
 #[cfg(test)]
 use rusty_leveldb::{Options, DB};
 use serde::{Deserialize, Serialize};
@@ -152,7 +152,7 @@ fn parse_collections_from_catalog(
 }
 
 fn ensure_special_collections(collections: &mut Vec<SteamCollection>) {
-    let timestamp = Utc::now().timestamp() as u64;
+    let timestamp = time_util::now_unix_secs();
 
     if !collections
         .iter()
@@ -191,8 +191,8 @@ fn build_catalog_with_collections(
     mut catalog: Vec<serde_json::Value>,
     collections: &[SteamCollection],
 ) -> Vec<serde_json::Value> {
-    let timestamp = Utc::now().timestamp() as u64;
-    let version = Utc::now().format("%Y%m%d").to_string();
+    let timestamp = time_util::now_unix_secs();
+    let version = time_util::now_compact_date();
 
     let mut updates: std::collections::HashMap<String, serde_json::Value> =
         std::collections::HashMap::new();
@@ -591,7 +591,7 @@ pub(crate) fn save_collections_unlocked(
     }))
     .unwrap_or_default();
 
-    let ts = Utc::now().format("%Y%m%d_%H%M%S").to_string();
+    let ts = time_util::now_compact_timestamp();
     create_catalog_backup(
         &path,
         &ts,
@@ -750,7 +750,7 @@ pub fn restore_backup(
         Some(source) => source.catalog.clone(),
         None => read_json_catalog(&collections_path)?,
     };
-    let ts = Utc::now().format("%Y%m%d_%H%M%S").to_string();
+    let ts = time_util::now_compact_timestamp();
     create_catalog_backup(
         &collections_path,
         &ts,
@@ -798,7 +798,7 @@ pub fn create_manual_backup(
     description: String,
 ) -> Result<(), String> {
     let collections_path = get_collections_path(&steam_path, &steam_id3);
-    let ts = Utc::now().format("%Y%m%d_%H%M%S").to_string();
+    let ts = time_util::now_compact_timestamp();
     let desc = if description.is_empty() {
         "Manual backup".to_string()
     } else {
