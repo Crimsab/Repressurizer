@@ -86,9 +86,10 @@ const AutomationGuideDialog = lazy(() =>
 
 interface SettingsPageProps {
   onClose: () => void;
+  initialTab?: SettingsTab;
 }
 
-export function SettingsPage({ onClose }: SettingsPageProps) {
+export function SettingsPage({ onClose, initialTab = "general" }: SettingsPageProps) {
   const settings = useSettingsStore();
   const t = useT();
   const games = useGameStore((s) => s.games);
@@ -108,7 +109,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
   const { message, messageIsError, setMessage, clearMessage } = useTransientMessage();
   const maintenance = useMaintenanceSettings(setMessage, setApiKey);
   const steamFamilySettings = useSteamFamilySettings(setMessage);
-  const [tab, setTab] = useState<SettingsTab>("general");
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [settingsSearch, setSettingsSearch] = useState("");
   const [showAutomationLogs, setShowAutomationLogs] = useState(false);
   const [showAutomationGuide, setShowAutomationGuide] = useState(false);
@@ -124,6 +125,10 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
     backup?: BackupInfo;
     message: string;
   } | null>(null);
+
+  useEffect(() => {
+    setApiKey(settings.apiKey);
+  }, [settings.apiKey]);
 
   useEffect(() => {
     if (tab === "backups") loadBackups();
@@ -185,6 +190,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
       }
     } else if (action.type === "reset") {
       settings.reset();
+      onClose();
     }
   };
 
@@ -199,7 +205,9 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
   };
 
   const handleSaveApiKey = () => {
-    settings.setSettings({ apiKey });
+    const trimmed = apiKey.trim();
+    setApiKey(trimmed);
+    settings.setSettings({ apiKey: trimmed });
     setMessage(t("settings.apiKey.saved"), 2000);
   };
 
@@ -720,6 +728,47 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
               )}
 
               {isSectionVisible("background") && <BackgroundSettingsSection />}
+
+              {/* API Key */}
+              {isSectionVisible("api") && (
+              <div>
+                <label
+                  htmlFor="settings-steam-api-key"
+                  className="mb-1.5 block text-[11px] uppercase tracking-wider text-repressurizer-text-faint font-medium"
+                >
+                  {t("settings.apiKey")}
+                </label>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Key size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-repressurizer-text-faint pointer-events-none" />
+                    <input
+                      id="settings-steam-api-key"
+                      type="password"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      placeholder={t("setup.apiKey.placeholder")}
+                      className="h-10 w-full rounded-lg border border-repressurizer-border bg-repressurizer-bg pl-9 pr-3 text-sm text-repressurizer-text placeholder:text-repressurizer-text-faint transition-colors focus:border-repressurizer-accent focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSaveApiKey}
+                    className="btn-press h-10 rounded-lg bg-repressurizer-accent px-5 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover"
+                  >
+                    {t("settings.apiKey.save")}
+                  </button>
+                </div>
+                <a
+                  href="https://steamcommunity.com/dev/apikey"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-1.5 inline-block text-xs text-repressurizer-accent transition-colors hover:text-repressurizer-accent-hover"
+                >
+                  {t("setup.apiKey.link")}
+                </a>
+              </div>
+              )}
+
               {isSectionVisible("libraryRefresh") && <SteamLibraryRefreshSection />}
 
               {isSectionVisible("family") && (
@@ -818,32 +867,6 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
                     </div>
                   </div>
                 )}
-              </div>
-              )}
-
-              {/* API Key */}
-              {isSectionVisible("api") && (
-              <div>
-                <label className="mb-1.5 block text-[11px] uppercase tracking-wider text-repressurizer-text-faint font-medium">
-                  {t("settings.apiKey")}
-                </label>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Key size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-repressurizer-text-faint pointer-events-none" />
-                    <input
-                      type="password"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-repressurizer-border bg-repressurizer-bg pl-9 pr-3 text-sm text-repressurizer-text transition-colors focus:border-repressurizer-accent focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    onClick={handleSaveApiKey}
-                    className="btn-press h-10 rounded-lg bg-repressurizer-accent px-5 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover"
-                  >
-                    {t("settings.apiKey.save")}
-                  </button>
-                </div>
               </div>
               )}
 

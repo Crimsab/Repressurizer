@@ -4,22 +4,23 @@ use std::collections::HashMap;
 use crate::http_policy::{client_for_scope, HttpProxyScope};
 
 use super::types::{FriendSummary, PlayerSummary};
-use super::utils::request_error;
+use super::utils::{check_steam_web_api_response, request_error};
 
 pub async fn resolve_vanity_url(api_key: String, vanity_url: String) -> Result<String, String> {
+    let key = api_key.trim();
     let client = client_for_scope(HttpProxyScope::SteamApi, None)?;
-    let text = client
+    let response = client
         .get("https://api.steampowered.com/ISteamUser/ResolveVanityURL/v1/")
-        .query(&[
-            ("key", api_key.as_str()),
-            ("vanityurl", vanity_url.as_str()),
-        ])
+        .query(&[("key", key), ("vanityurl", vanity_url.as_str())])
         .send()
         .await
-        .map_err(|error| request_error("Failed to resolve vanity URL", error))?
+        .map_err(|error| request_error("Failed to resolve vanity URL", error))?;
+    let status = response.status();
+    let text = response
         .text()
         .await
         .map_err(|error| request_error("Failed to read vanity URL response", error))?;
+    check_steam_web_api_response(status, &text, "Steam vanity URL lookup")?;
 
     #[derive(Deserialize)]
     struct VanityOuter {
@@ -45,16 +46,20 @@ pub async fn fetch_player_summary(
     api_key: String,
     steam_id64: String,
 ) -> Result<PlayerSummary, String> {
+    let key = api_key.trim();
     let client = client_for_scope(HttpProxyScope::SteamApi, None)?;
-    let text = client
+    let response = client
         .get("https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/")
-        .query(&[("key", api_key.as_str()), ("steamids", steam_id64.as_str())])
+        .query(&[("key", key), ("steamids", steam_id64.as_str())])
         .send()
         .await
-        .map_err(|error| request_error("Failed to fetch player summary", error))?
+        .map_err(|error| request_error("Failed to fetch player summary", error))?;
+    let status = response.status();
+    let text = response
         .text()
         .await
         .map_err(|error| request_error("Failed to read player summary", error))?;
+    check_steam_web_api_response(status, &text, "Steam player summary request")?;
 
     #[derive(Deserialize)]
     struct Outer {
@@ -94,20 +99,24 @@ pub async fn fetch_friend_list(
     api_key: String,
     steam_id64: String,
 ) -> Result<Vec<FriendSummary>, String> {
+    let key = api_key.trim();
     let client = client_for_scope(HttpProxyScope::SteamApi, None)?;
-    let text = client
+    let response = client
         .get("https://api.steampowered.com/ISteamUser/GetFriendList/v1/")
         .query(&[
-            ("key", api_key.as_str()),
+            ("key", key),
             ("steamid", steam_id64.as_str()),
             ("relationship", "friend"),
         ])
         .send()
         .await
-        .map_err(|error| request_error("Failed to fetch friend list", error))?
+        .map_err(|error| request_error("Failed to fetch friend list", error))?;
+    let status = response.status();
+    let text = response
         .text()
         .await
         .map_err(|error| request_error("Failed to read friend list", error))?;
+    check_steam_web_api_response(status, &text, "Steam friend list request")?;
 
     #[derive(Deserialize)]
     struct FriendsOuter {
@@ -145,7 +154,7 @@ pub async fn fetch_friend_list(
     let mut friends = Vec::new();
 
     for chunk in ids.chunks(100) {
-        let summaries = fetch_player_summaries_chunk(&client, &api_key, chunk).await?;
+        let summaries = fetch_player_summaries_chunk(&client, key, chunk).await?;
         for summary in summaries {
             friends.push(FriendSummary {
                 friend_since: friend_since
@@ -178,15 +187,18 @@ async fn fetch_player_summaries_chunk(
     }
 
     let steam_ids = steam_ids.join(",");
-    let text = client
+    let response = client
         .get("https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/")
         .query(&[("key", api_key), ("steamids", steam_ids.as_str())])
         .send()
         .await
-        .map_err(|error| request_error("Failed to fetch player summaries", error))?
+        .map_err(|error| request_error("Failed to fetch player summaries", error))?;
+    let status = response.status();
+    let text = response
         .text()
         .await
         .map_err(|error| request_error("Failed to read player summaries", error))?;
+    check_steam_web_api_response(status, &text, "Steam player summaries request")?;
 
     #[derive(Deserialize)]
     struct Outer {

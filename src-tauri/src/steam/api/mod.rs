@@ -115,7 +115,7 @@ use details::{
 #[cfg(test)]
 use family::fetch_family_library_from_base;
 #[cfg(test)]
-use library::{is_transient_library_app, SteamAppListResponse};
+use library::{fetch_library_from_base, is_transient_library_app, SteamAppListResponse};
 
 #[cfg(test)]
 mod tests {
@@ -600,6 +600,123 @@ mod tests {
         assert_eq!(prices[0].price_initial, Some(199));
         assert_eq!(prices[0].price_final, Some(99));
         assert_eq!(prices[0].price_country_code.as_deref(), Some("IT"));
+    }
+
+    #[tokio::test]
+    async fn fetch_library_explains_rejected_api_key_without_leaking_secret() {
+        let server = MockServer::start().await;
+        let secret = "revoked-steam-web-api-key-sentinel";
+
+        Mock::given(method("GET"))
+            .and(path("/IPlayerService/GetOwnedGames/v1/"))
+            .and(query_param("key", secret))
+            .respond_with(ResponseTemplate::new(403).set_body_string(
+                "<html><head><title>Forbidden</title></head><body><h1>Forbidden</h1>Access is denied. Please verify your <pre>key=</pre> parameter.</body></html>",
+            ))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let error = fetch_library_from_base(
+            &test_client(),
+            &server.uri(),
+            &format!("  {secret}  "),
+            "76561198000000000",
+        )
+        .await
+        .expect_err("revoked API key should return an actionable error");
+
+        assert!(error.contains("403"));
+        assert!(error.contains("API key"));
+        assert!(error.contains("Settings"));
+        assert!(!error.contains(secret));
+        assert!(!error.contains("error decoding response body"));
+    }
+
+    #[tokio::test]
+    async fn fetch_library_explains_rate_limit_and_html_200_responses() {
+        let server = MockServer::start().await;
+
+        Mock::given(method("GET"))
+            .and(path("/IPlayerService/GetOwnedGames/v1/"))
+            .and(query_param("steamid", "76561198000000001"))
+            .respond_with(ResponseTemplate::new(429).set_body_string("Too Many Requests"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let rate_limit_error = fetch_library_from_base(
+            &test_client(),
+            &server.uri(),
+            "test-key",
+            "76561198000000001",
+        )
+        .await
+        .expect_err("rate limit should fail clearly");
+        assert!(rate_limit_error.contains("429"));
+        assert!(rate_limit_error.contains("rate-limited"));
+
+        Mock::given(method("GET"))
+            .and(path("/IPlayerService/GetOwnedGames/v1/"))
+            .and(query_param("steamid", "76561198000000002"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("<html>Login required</html>"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let html_error = fetch_library_from_base(
+            &test_client(),
+            &server.uri(),
+            "test-key",
+            "76561198000000002",
+        )
+        .await
+        .expect_err("HTML 200 body should fail clearly");
+        assert!(html_error.contains("HTML instead of JSON"));
+    }
+
+    #[tokio::test]
+    async fn fetch_library_rejects_empty_api_key_and_handles_missing_game_fields() {
+        let server = MockServer::start().await;
+
+        let missing_key =
+            fetch_library_from_base(&test_client(), &server.uri(), "   ", "76561198000000000")
+                .await
+                .expect_err("empty key should fail before network");
+        assert!(missing_key.contains("Steam Web API key is missing"));
+
+        Mock::given(method("GET"))
+            .and(path("/IPlayerService/GetOwnedGames/v1/"))
+            .and(query_param("steamid", "76561198000000003"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "response": {
+                    "game_count": 3,
+                    "games": [
+                        { "appid": 632470, "name": "Disco Elysium", "playtime_forever": 120 },
+                        { "appid": 999001, "name": null, "playtime_forever": null },
+                        { "appid": 999002, "name": "Some Game Demo", "playtime_forever": 10 }
+                    ]
+                }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let games = fetch_library_from_base(
+            &test_client(),
+            &server.uri(),
+            "valid-key",
+            "76561198000000003",
+        )
+        .await
+        .expect("library should parse cleanly");
+
+        assert_eq!(games.len(), 2);
+        assert_eq!(games[0].appid, 632470);
+        assert_eq!(games[0].name, "Disco Elysium");
+        assert_eq!(games[1].appid, 999001);
+        assert_eq!(games[1].name, "");
+        assert_eq!(games[1].playtime_forever, 0);
     }
 }
 

@@ -95,10 +95,11 @@ import {
   type ChangelogEntry,
 } from "./lib/changelog";
 import { useShallow } from "zustand/react/shallow";
-import { WarningCircle, ArrowCounterClockwise, GameController, CloudArrowDown, X } from "@phosphor-icons/react";
+import { WarningCircle, ArrowCounterClockwise, GameController, CloudArrowDown, X, Gear } from "@phosphor-icons/react";
 
 const SetupWizard = lazy(() => import("./components/setup/SetupWizard").then((m) => ({ default: m.SetupWizard })));
 const OnboardingTour = lazy(() => import("./components/ui/OnboardingTour").then((m) => ({ default: m.OnboardingTour })));
+const SettingsPage = lazy(() => import("./components/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 
 const DEFAULT_LIBRARY_REFRESH_INTERVAL_MINUTES = 30;
 const MIN_LIBRARY_REFRESH_INTERVAL_MINUTES = 5;
@@ -108,6 +109,7 @@ class ErrorBoundary extends Component<
   { error: Error | null }
 > {
   state = { error: null as Error | null };
+  private unlistenClose?: () => void;
 
   static getDerivedStateFromError(error: Error) {
     return { error };
@@ -119,6 +121,16 @@ class ErrorBoundary extends Component<
       error: error.message,
       componentStack: info.componentStack,
     });
+    if (!this.unlistenClose) {
+      this.unlistenClose = scopedListener("repressurizer-close-requested", () => {
+        void quitApp();
+      });
+    }
+  }
+
+  componentWillUnmount() {
+    this.unlistenClose?.();
+    this.unlistenClose = undefined;
   }
 
   render() {
@@ -134,7 +146,11 @@ class ErrorBoundary extends Component<
               {this.state.error.message}
             </pre>
             <button
-              onClick={() => this.setState({ error: null })}
+              onClick={() => {
+                this.unlistenClose?.();
+                this.unlistenClose = undefined;
+                this.setState({ error: null });
+              }}
               className="btn-press inline-flex items-center gap-2 rounded-lg bg-repressurizer-accent px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover focus-ring"
             >
               <ArrowCounterClockwise size={16} weight="bold" />
@@ -168,23 +184,81 @@ function LoadingScreen() {
   );
 }
 
-function ErrorScreen({ error, onReset }: { error: string; onReset: () => void }) {
+function ErrorScreen({
+  error,
+  onRetry,
+  onOpenSettings,
+  onResetSetup,
+}: {
+  error: string;
+  onRetry: () => void;
+  onOpenSettings: () => void;
+  onResetSetup: () => void;
+}) {
   const t = useT();
+  const [confirmReset, setConfirmReset] = useState(false);
+
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-repressurizer-bg">
-      <div className="max-w-md text-center animate-fade-in">
+    <div className="flex min-h-[100dvh] items-center justify-center bg-repressurizer-bg p-6">
+      <div className="w-full max-w-lg text-center animate-fade-in">
         <WarningCircle size={48} weight="duotone" className="mx-auto mb-4 text-repressurizer-danger" />
         <h2 className="mb-2 text-lg font-medium text-white tracking-tight">
           {t("app.error.loadFailed")}
         </h2>
-        <p className="mb-6 text-sm text-repressurizer-text-muted leading-relaxed">{error}</p>
-        <button
-          onClick={onReset}
-          className="btn-press inline-flex items-center gap-2 rounded-lg bg-repressurizer-surface border border-repressurizer-border px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-repressurizer-surface-hover focus-ring"
-        >
-          <ArrowCounterClockwise size={16} weight="bold" />
-          {t("common.retry")}
-        </button>
+        <p className="mb-6 rounded-xl border border-repressurizer-border bg-repressurizer-surface/70 px-4 py-3 text-sm text-repressurizer-text-muted leading-relaxed break-words">
+          {error}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={onRetry}
+            className="btn-press inline-flex items-center gap-2 rounded-lg bg-repressurizer-accent px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover focus-ring"
+          >
+            <ArrowCounterClockwise size={16} weight="bold" />
+            {t("common.retry")}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="btn-press inline-flex items-center gap-2 rounded-lg border border-repressurizer-border bg-repressurizer-surface px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-repressurizer-surface-hover focus-ring"
+          >
+            <Gear size={16} weight="bold" />
+            {t("settings.title")}
+          </button>
+        </div>
+        <div className="mt-5">
+          {confirmReset ? (
+            <div className="mx-auto max-w-md rounded-xl border border-repressurizer-danger/30 bg-repressurizer-danger/8 p-4 text-left">
+              <p className="text-xs leading-relaxed text-repressurizer-text-muted">
+                {t("settings.reset.confirm")}
+              </p>
+              <div className="mt-3 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="btn-press rounded-lg border border-repressurizer-border bg-repressurizer-surface px-3 py-1.5 text-xs font-medium text-repressurizer-text transition-colors hover:bg-repressurizer-surface-hover focus-ring"
+                >
+                  {t("common.cancel")}
+                </button>
+                <button
+                  type="button"
+                  onClick={onResetSetup}
+                  className="btn-press rounded-lg bg-repressurizer-danger px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-repressurizer-danger/90 focus-ring"
+                >
+                  {t("app.error.resetSetup")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="btn-press rounded-md px-2 py-1 text-xs font-medium text-repressurizer-text-faint transition-colors hover:text-repressurizer-text focus-ring"
+            >
+              {t("app.error.resetSetup")}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -282,6 +356,13 @@ function AppContent() {
 
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showCloseChoice, setShowCloseChoice] = useState(false);
+  const [showRecoverySettings, setShowRecoverySettings] = useState(false);
+  const recoverySettingsSnapshotRef = useRef<{
+    apiKey: string;
+    steamId64: string;
+    steamPath: string;
+    proxySettings: string;
+  } | null>(null);
   const [startupContext, setStartupContext] = useState<StartupContext | null>(null);
   const [windowActivated, setWindowActivated] = useState(false);
   const [settingsHydrated, setSettingsHydrated] = useState(false);
@@ -962,101 +1043,168 @@ function AppContent() {
     return () => document.removeEventListener("keydown", handler);
   }, []);
 
+  const openRecoverySettings = () => {
+    const current = useSettingsStore.getState();
+    recoverySettingsSnapshotRef.current = {
+      apiKey: current.apiKey,
+      steamId64: current.steamId64,
+      steamPath: current.steamPath,
+      proxySettings: JSON.stringify(current.proxySettings),
+    };
+    setShowRecoverySettings(true);
+  };
+
+  const closeRecoverySettings = () => {
+    setShowRecoverySettings(false);
+    const snapshot = recoverySettingsSnapshotRef.current;
+    recoverySettingsSnapshotRef.current = null;
+    const current = useSettingsStore.getState();
+    if (!snapshot || !current.setupComplete) return;
+    const connectionChanged =
+      current.apiKey !== snapshot.apiKey ||
+      current.steamId64 !== snapshot.steamId64 ||
+      current.steamPath !== snapshot.steamPath ||
+      JSON.stringify(current.proxySettings) !== snapshot.proxySettings;
+    if (connectionChanged && reloadError && gameCount === 0) {
+      void reloadLibraryRef.current(true);
+    }
+  };
+
+  useEffect(() => {
+    if (!settings.setupComplete || gameCount > 0) {
+      setShowRecoverySettings(false);
+      recoverySettingsSnapshotRef.current = null;
+    }
+  }, [settings.setupComplete, gameCount]);
+
+  useEffect(() => {
+    if (!settings.setupComplete || !reloadError || gameCount > 0) return;
+    return scopedListener("repressurizer-open-settings-requested", openRecoverySettings);
+  }, [settings.setupComplete, reloadError, gameCount]);
+
   useEffect(() => {
     if (interactiveStartupReady && settings.setupComplete && gameCount === 0) {
       void reloadLibraryFromStores(false, true);
     }
   }, [interactiveStartupReady, settings.setupComplete, gameCount]);
 
+  const closeChoiceDialog = showCloseChoice ? (
+    <CloseChoiceDialog
+      onMinimize={() => {
+        settings.setSettings({ minimizeToTray: true, trayCloseChoiceMade: true });
+        setShowCloseChoice(false);
+        window.setTimeout(() => void hideMainWindow(), 50);
+      }}
+      onQuit={() => {
+        settings.setSettings({ minimizeToTray: false, trayCloseChoiceMade: true });
+        setShowCloseChoice(false);
+        window.setTimeout(() => void quitApp(), 50);
+      }}
+      onCancel={() => setShowCloseChoice(false)}
+    />
+  ) : null;
+
+  let mainContent: ReactNode;
   if (!settings.setupComplete) {
-    return (
+    mainContent = (
       <Suspense fallback={<LoadingScreen />}>
         <SetupWizard />
       </Suspense>
     );
+  } else if (reloading && gameCount === 0) {
+    mainContent = <LoadingScreen />;
+  } else if (reloadError && gameCount === 0) {
+    mainContent = (
+      <>
+        <ErrorScreen
+          error={reloadError}
+          onRetry={() => { void reloadLibraryRef.current(true); }}
+          onOpenSettings={openRecoverySettings}
+          onResetSetup={() => {
+            setReloadError("");
+            settings.reset();
+          }}
+        />
+        {showRecoverySettings && (
+          <Suspense fallback={null}>
+            <SettingsPage initialTab="steam" onClose={closeRecoverySettings} />
+          </Suspense>
+        )}
+      </>
+    );
+  } else {
+    mainContent = (
+      <>
+        <div className="flex h-screen flex-col bg-repressurizer-bg text-repressurizer-text">
+          <Header
+            refreshingLibrary={reloading}
+            onRefreshLibrary={() => {
+              void reloadLibraryRef.current(true).catch(() => {});
+            }}
+          />
+          {reloadError && gameCount > 0 && (
+            <div role="status" className="flex items-center gap-3 border-b border-repressurizer-border px-4 py-2 text-sm">
+              <span className="min-w-0 flex-1 truncate" title={reloadError}>{t("app.error.loadFailed")}: {reloadError}</span>
+              <button type="button" className="shrink-0" onClick={() => { void reloadLibraryRef.current(true); }}>{t("common.retry")}</button>
+            </div>
+          )}
+          <div className="flex flex-1 overflow-hidden">
+            <div className="hidden md:flex">
+              <Sidebar />
+            </div>
+            <main className="flex flex-1 flex-col overflow-hidden">
+              {activeCategory === "diary" && settings.showDiary ? (
+                <Suspense fallback={<LoadingScreen />}><DiaryPage onKanbanVisibilityChange={setShowKanbanFooterTip} /></Suspense>
+              ) : (
+                <>
+                  {settings.showFilterBar !== false && <FilterBar />}
+                  <div data-library-scroll className="flex-1 overflow-auto p-4">
+                    <GameGrid />
+                  </div>
+                </>
+              )}
+            </main>
+          </div>
+          {availableUpdate && (
+            <UpdateBanner
+              version={availableUpdate.version}
+              installing={installingUpdate}
+              onInstall={installUpdate}
+              onDismiss={() => {
+                availableUpdateRef.current = null;
+                setAvailableUpdate(null);
+              }}
+            />
+          )}
+          <StatusBar showKanbanTip={showKanbanFooterTip} />
+        </div>
+        {showOnboarding && (
+          <Suspense fallback={null}>
+            <OnboardingTour
+              onComplete={() => {
+                setShowOnboarding(false);
+                settings.setSettings({ onboardingComplete: true });
+              }}
+            />
+          </Suspense>
+        )}
+        {settingsHydrated && settings.showDiary && settings.diaryFinishedPrompts && <DiaryFinishPrompt />}
+        {updateChangelog && (
+          <UpdateChangelogDialog
+            previousVersion={updateChangelog.previousVersion}
+            currentVersion={updateChangelog.currentVersion}
+            entries={updateChangelog.entries}
+            onClose={() => setUpdateChangelog(null)}
+          />
+        )}
+      </>
+    );
   }
-  if (reloading && gameCount === 0) return <LoadingScreen />;
-  if (reloadError && gameCount === 0) return <ErrorScreen error={reloadError} onReset={() => { void reloadLibraryRef.current(true); }} />;
 
   return (
     <>
-      <div className="flex h-screen flex-col bg-repressurizer-bg text-repressurizer-text">
-        <Header
-          refreshingLibrary={reloading}
-          onRefreshLibrary={() => {
-            void reloadLibraryRef.current(true).catch(() => {});
-          }}
-        />
-        {reloadError && gameCount > 0 && (
-          <div role="status" className="flex items-center gap-3 border-b border-repressurizer-border px-4 py-2 text-sm">
-            <span className="min-w-0 flex-1 truncate" title={reloadError}>{t("app.error.loadFailed")}: {reloadError}</span>
-            <button type="button" className="shrink-0" onClick={() => { void reloadLibraryRef.current(true); }}>{t("common.retry")}</button>
-          </div>
-        )}
-        <div className="flex flex-1 overflow-hidden">
-          <div className="hidden md:flex">
-            <Sidebar />
-          </div>
-          <main className="flex flex-1 flex-col overflow-hidden">
-            {activeCategory === "diary" && settings.showDiary ? (
-              <Suspense fallback={<LoadingScreen />}><DiaryPage onKanbanVisibilityChange={setShowKanbanFooterTip} /></Suspense>
-            ) : (
-              <>
-                {settings.showFilterBar !== false && <FilterBar />}
-                <div data-library-scroll className="flex-1 overflow-auto p-4">
-                  <GameGrid />
-                </div>
-              </>
-            )}
-          </main>
-        </div>
-        {availableUpdate && (
-          <UpdateBanner
-            version={availableUpdate.version}
-            installing={installingUpdate}
-            onInstall={installUpdate}
-            onDismiss={() => {
-              availableUpdateRef.current = null;
-              setAvailableUpdate(null);
-            }}
-          />
-        )}
-        <StatusBar showKanbanTip={showKanbanFooterTip} />
-      </div>
-      {showOnboarding && (
-        <Suspense fallback={null}>
-          <OnboardingTour
-            onComplete={() => {
-              setShowOnboarding(false);
-              settings.setSettings({ onboardingComplete: true });
-            }}
-          />
-        </Suspense>
-      )}
-      {settingsHydrated && settings.showDiary && settings.diaryFinishedPrompts && <DiaryFinishPrompt />}
-      {updateChangelog && (
-        <UpdateChangelogDialog
-          previousVersion={updateChangelog.previousVersion}
-          currentVersion={updateChangelog.currentVersion}
-          entries={updateChangelog.entries}
-          onClose={() => setUpdateChangelog(null)}
-        />
-      )}
-      {showCloseChoice && (
-        <CloseChoiceDialog
-          onMinimize={() => {
-            settings.setSettings({ minimizeToTray: true, trayCloseChoiceMade: true });
-            setShowCloseChoice(false);
-            window.setTimeout(() => void hideMainWindow(), 50);
-          }}
-          onQuit={() => {
-            settings.setSettings({ minimizeToTray: false, trayCloseChoiceMade: true });
-            setShowCloseChoice(false);
-            window.setTimeout(() => void quitApp(), 50);
-          }}
-          onCancel={() => setShowCloseChoice(false)}
-        />
-      )}
+      {mainContent}
+      {closeChoiceDialog}
     </>
   );
 }

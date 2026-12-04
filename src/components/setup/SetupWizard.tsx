@@ -69,11 +69,15 @@ export function SetupWizard() {
   };
 
   const handleComplete = async () => {
+    const trimmedSteamId64 = steamId64.trim();
+    const trimmedApiKey = apiKey.trim();
+    setSteamId64(trimmedSteamId64);
+    setApiKey(trimmedApiKey);
     setLoading(true);
     setError("");
     try {
-      console.log("Fetching library for", steamId64);
-      const games = await fetchLibrary(apiKey, steamId64);
+      console.log("Fetching library for", trimmedSteamId64);
+      const games = await fetchLibrary(trimmedApiKey, trimmedSteamId64);
       console.log("Got games:", games.length);
 
       console.log("Loading collections for", selectedUser);
@@ -109,9 +113,9 @@ export function SetupWizard() {
     setSettings({
       steamPath,
       steamId3: selectedUser,
-      steamId64,
+      steamId64: steamId64.trim(),
       steamPersonaName: selectedPersonaName,
-      apiKey,
+      apiKey: apiKey.trim(),
       setupComplete: true,
     });
   };

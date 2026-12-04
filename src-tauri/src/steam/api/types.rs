@@ -1,4 +1,12 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    T: Default + Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AchievementInfo {
@@ -21,10 +29,13 @@ pub struct AchievementSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OwnedGame {
     pub appid: u64,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub name: String,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub playtime_forever: u64,
-    pub img_icon_url: Option<String>,
     #[serde(default)]
+    pub img_icon_url: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub rtime_last_played: u64,
 }
 
