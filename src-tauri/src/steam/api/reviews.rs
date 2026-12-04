@@ -71,7 +71,7 @@ pub async fn fetch_steam_review_summary(app_id: u64) -> Result<SteamReviewSummar
         ));
     }
 
-    let fetched_at = chrono::Utc::now().timestamp_millis().max(0) as u64;
+    let fetched_at = crate::time_util::now_unix_millis();
     parse_review_summary(app_id, &text, fetched_at)
 }
 

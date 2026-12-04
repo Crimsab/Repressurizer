@@ -48,6 +48,7 @@ import {
   fetchLibrary,
   loadCollections,
   loadInstalledLibrary,
+  loadLocalLicenseLibrary,
   createManualBackup,
   fetchPlayerSummary,
   hideMainWindow,
@@ -55,6 +56,7 @@ import {
   getStartupContext,
 } from "./lib/tauri";
 import type { StartupContext } from "./lib/tauri";
+import { loadOwnedGamesCache, saveOwnedGamesCache } from "./lib/ownedGamesCache";
 import {
   checkForAppUpdate,
   DEFAULT_UPDATE_CHECK_INTERVAL_HOURS,
@@ -95,7 +97,7 @@ import {
   type ChangelogEntry,
 } from "./lib/changelog";
 import { useShallow } from "zustand/react/shallow";
-import { WarningCircle, ArrowCounterClockwise, GameController, CloudArrowDown, X, Gear } from "@phosphor-icons/react";
+import { WarningCircle, ArrowCounterClockwise, GameController, CloudArrowDown, X, Gear, WifiSlash } from "@phosphor-icons/react";
 
 const SetupWizard = lazy(() => import("./components/setup/SetupWizard").then((m) => ({ default: m.SetupWizard })));
 const OnboardingTour = lazy(() => import("./components/ui/OnboardingTour").then((m) => ({ default: m.OnboardingTour })));
@@ -186,12 +188,18 @@ function LoadingScreen() {
 
 function ErrorScreen({
   error,
+  cachedOfflineCount,
+  enteringOffline,
   onRetry,
+  onContinueOffline,
   onOpenSettings,
   onResetSetup,
 }: {
   error: string;
+  cachedOfflineCount: number | null;
+  enteringOffline: boolean;
   onRetry: () => void;
+  onContinueOffline: () => void;
   onOpenSettings: () => void;
   onResetSetup: () => void;
 }) {
@@ -216,6 +224,17 @@ function ErrorScreen({
           >
             <ArrowCounterClockwise size={16} weight="bold" />
             {t("common.retry")}
+          </button>
+          <button
+            type="button"
+            onClick={onContinueOffline}
+            disabled={enteringOffline}
+            className="btn-press inline-flex items-center gap-2 rounded-lg border border-repressurizer-border bg-repressurizer-surface px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-repressurizer-surface-hover disabled:opacity-50 focus-ring"
+          >
+            <WifiSlash size={16} weight="bold" />
+            {cachedOfflineCount && cachedOfflineCount > 0
+              ? t("app.error.continueOfflineCached", { count: cachedOfflineCount })
+              : t("app.error.continueOffline")}
           </button>
           <button
             type="button"
@@ -324,6 +343,8 @@ function AppContent() {
   const setCollections = useCategoryStore((s) => s.setCollections);
   const [reloading, setReloading] = useState(false);
   const [reloadError, setReloadError] = useState("");
+  const [cachedOfflineCount, setCachedOfflineCount] = useState<number | null>(null);
+  const [enteringOffline, setEnteringOffline] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<Update | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const toast = useToastStore;
@@ -336,6 +357,8 @@ function AppContent() {
   const reloadLibraryRef = useRef<(notify?: boolean, startupBackup?: boolean) => Promise<void>>(async () => {});
   const publishAutomationRef = useRef<(notify?: boolean, force?: boolean) => Promise<void>>(async () => {});
   const libraryRefreshRunningRef = useRef(false);
+  const pendingReloadAfterBusyRef = useRef(false);
+  const libraryLoadSeqRef = useRef(0);
   const criticalCacheRef = useRef<{ generation: number; ready: Promise<void> } | null>(null);
   const ensureCriticalCaches = () => {
     const generation = runtimeGeneration();
@@ -663,15 +686,20 @@ function AppContent() {
 
   const reloadLibraryFromStores = async (notify = false, startupBackup = false) => {
     const currentSettings = useSettingsStore.getState();
-    if (!currentSettings.setupComplete || libraryRefreshRunningRef.current) return;
+    if (!currentSettings.setupComplete) return;
+    if (libraryRefreshRunningRef.current) {
+      pendingReloadAfterBusyRef.current = true;
+      return;
+    }
 
     const operation = captureCollectionOperation();
+    const loadSeq = ++libraryLoadSeqRef.current;
     libraryRefreshRunningRef.current = true;
     setReloading(true);
     setReloadError("");
     try {
       await ensureCriticalCaches();
-      if (!isCurrentProfile(operation)) return;
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
       if (!useLibraryInboxStore.getState().hydrated) {
         await useLibraryInboxStore.getState().hydrate();
       }
@@ -684,7 +712,10 @@ function AppContent() {
         useAppNameOverrideStore.getState().hydrate(),
         useAppIdImportStore.getState().hydrate(),
       ]);
-      if (!isCurrentProfile(operation)) return;
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
+      if (games.length > 0 && currentSettings.steamId64) {
+        void saveOwnedGamesCache(currentSettings.steamId64, games);
+      }
       const replaceCollections = canReplaceCollections(operation);
       const sourceCollections = replaceCollections ? collections : useCategoryStore.getState().collections;
       useProviderHealthStore.getState().record("steam-library", "success");
@@ -777,6 +808,10 @@ function AppContent() {
     } finally {
       libraryRefreshRunningRef.current = false;
       setReloading(false);
+      if (pendingReloadAfterBusyRef.current) {
+        pendingReloadAfterBusyRef.current = false;
+        void reloadLibraryRef.current(false, false);
+      }
     }
   };
 
@@ -1085,10 +1120,83 @@ function AppContent() {
   }, [settings.setupComplete, reloadError, gameCount]);
 
   useEffect(() => {
+    if (!reloadError || gameCount > 0 || !settings.steamId64) {
+      setCachedOfflineCount(null);
+      return;
+    }
+    let cancelled = false;
+    void loadOwnedGamesCache(settings.steamId64).then((cached) => {
+      if (!cancelled) setCachedOfflineCount(cached?.games.length ?? 0);
+    });
+    return () => { cancelled = true; };
+  }, [reloadError, gameCount, settings.steamId64]);
+
+  const handleContinueOffline = async () => {
+    if (enteringOffline) return;
+    const currentSettings = useSettingsStore.getState();
+    const operation = captureCollectionOperation();
+    const loadSeq = ++libraryLoadSeqRef.current;
+    setEnteringOffline(true);
+    try {
+      await ensureCriticalCaches();
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
+      const [cached, collections, installedAppIds] = await Promise.all([
+        loadOwnedGamesCache(currentSettings.steamId64),
+        loadCollections(currentSettings.steamPath, currentSettings.steamId3).catch(() => []),
+        loadInstalledLibrary(currentSettings.steamPath).catch(() => null),
+        useFamilyStore.getState().hydrate(),
+        useAppNameOverrideStore.getState().hydrate(),
+        useAppIdImportStore.getState().hydrate(),
+      ]);
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
+      const cachedDetails = useGameStore.getState().details;
+      const appIndex = useSteamAppIndexStore.getState().data;
+      const resolveName = useAppNameOverrideStore.getState().resolveName;
+      let baseGames = cached?.games ?? [];
+      if (baseGames.length === 0 && currentSettings.steamPath && currentSettings.steamId3) {
+        const localLicenses = await loadLocalLicenseLibrary(
+          currentSettings.steamPath,
+          currentSettings.steamId3,
+        ).catch(() => []);
+        if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
+        baseGames = localLicenses.map((entry) => ({
+          appid: entry.appid,
+          name: resolveName(entry.appid) ?? cachedDetails[entry.appid]?.name ?? appIndex.apps[entry.appid] ?? `App ${entry.appid}`,
+          playtime_forever: 0,
+          img_icon_url: null,
+          rtime_last_played: 0,
+        }));
+      }
+      const familyGames = useFamilyStore.getState().sharedGamesAsOwned();
+      const mergedGames = mergeCollectionOnlyGames(
+        [...baseGames, ...familyGames],
+        collections,
+        cachedDetails,
+        appIndex,
+        resolveName,
+      );
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
+      if (mergedGames.length === 0) {
+        toast.getState().error(t("app.error.offlineEmpty"));
+        return;
+      }
+      setGames(mergedGames);
+      setInstalledAppIds(installedAppIds);
+      setCollections(collections);
+      toast.getState().info(t("app.offline.loaded", { count: mergedGames.length }));
+    } catch (e) {
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
+      toast.getState().error(`Failed to open offline library: ${e}`);
+    } finally {
+      setEnteringOffline(false);
+    }
+  };
+
+  useEffect(() => {
     if (interactiveStartupReady && settings.setupComplete && gameCount === 0) {
       void reloadLibraryFromStores(false, true);
     }
-  }, [interactiveStartupReady, settings.setupComplete, gameCount]);
+  }, [interactiveStartupReady, settings.setupComplete, gameCount, settings.steamId64, settings.steamId3]);
 
   const closeChoiceDialog = showCloseChoice ? (
     <CloseChoiceDialog
@@ -1125,7 +1233,10 @@ function AppContent() {
     mainContent = (
       <ErrorScreen
         error={reloadError}
+        cachedOfflineCount={cachedOfflineCount}
+        enteringOffline={enteringOffline}
         onRetry={() => { void reloadLibraryRef.current(true); }}
+        onContinueOffline={() => { void handleContinueOffline(); }}
         onOpenSettings={openRecoverySettings}
         onResetSetup={() => {
           setReloadError("");

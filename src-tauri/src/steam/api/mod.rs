@@ -15,6 +15,14 @@ pub async fn fetch_library(api_key: String, steam_id64: String) -> Result<Vec<Ow
 }
 
 #[tauri::command]
+pub async fn test_steam_api_key(
+    api_key: String,
+    steam_id64: String,
+) -> Result<ApiKeyTestResult, String> {
+    library::test_steam_api_key(api_key, steam_id64).await
+}
+
+#[tauri::command]
 pub async fn fetch_steam_app_list(api_key: String) -> Result<Vec<SteamAppListItem>, String> {
     library::fetch_steam_app_list(api_key).await
 }
@@ -115,7 +123,10 @@ use details::{
 #[cfg(test)]
 use family::fetch_family_library_from_base;
 #[cfg(test)]
-use library::{fetch_library_from_base, is_transient_library_app, SteamAppListResponse};
+use library::{
+    fetch_library_from_base, is_transient_library_app, test_steam_api_key_from_base,
+    SteamAppListResponse,
+};
 
 #[cfg(test)]
 mod tests {
@@ -758,6 +769,87 @@ mod tests {
         .await
         .expect("empty response object should succeed with no games");
         assert!(empty_games.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_steam_api_key_reports_persona_count_and_private_library() {
+        let server = MockServer::start().await;
+
+        Mock::given(method("GET"))
+            .and(path("/IPlayerService/GetOwnedGames/v1/"))
+            .and(query_param("steamid", "76561198000000010"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "response": {
+                    "game_count": 2,
+                    "games": [
+                        { "appid": 632470, "name": "Disco Elysium", "playtime_forever": 100 },
+                        { "appid": 1145360, "name": "Hades", "playtime_forever": 500 }
+                    ]
+                }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/ISteamUser/GetPlayerSummaries/v2/"))
+            .and(query_param("steamids", "76561198000000010"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "response": {
+                    "players": [
+                        { "steamid": "76561198000000010", "personaname": "Alice" }
+                    ]
+                }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = test_steam_api_key_from_base(
+            &test_client(),
+            &server.uri(),
+            "valid-key",
+            "76561198000000010",
+        )
+        .await
+        .expect("valid key test should succeed");
+        assert_eq!(result.persona_name.as_deref(), Some("Alice"));
+        assert_eq!(result.game_count, 2);
+        assert!(!result.library_likely_private);
+
+        Mock::given(method("GET"))
+            .and(path("/IPlayerService/GetOwnedGames/v1/"))
+            .and(query_param("steamid", "76561198000000011"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"response":{}}"#))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/ISteamUser/GetPlayerSummaries/v2/"))
+            .and(query_param("steamids", "76561198000000011"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "response": {
+                    "players": [
+                        { "steamid": "76561198000000011", "personaname": "PrivateBob" }
+                    ]
+                }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let private_result = test_steam_api_key_from_base(
+            &test_client(),
+            &server.uri(),
+            "valid-key",
+            "76561198000000011",
+        )
+        .await
+        .expect("private library test should still succeed with flag");
+        assert_eq!(private_result.persona_name.as_deref(), Some("PrivateBob"));
+        assert_eq!(private_result.game_count, 0);
+        assert!(private_result.library_likely_private);
     }
 }
 

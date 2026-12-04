@@ -2584,5 +2584,21 @@
   "deck.travelReset": "Cancella dettagli locali",
   "deck.travelYes": "Sì",
   "deck.travelNo": "No",
-  "deck.travelSaved": "Salvato in locale. Rigenera il pacchetto per applicare le modifiche."
+  "deck.travelSaved": "Salvato in locale. Rigenera il pacchetto per applicare le modifiche.",
+  "app.error.continueOffline": "Continua offline",
+  "app.error.continueOfflineCached": "Continua offline ({count})",
+  "app.error.offlineEmpty": "Nessuna libreria Steam locale o in cache trovata per la modalità offline.",
+  "app.offline.loaded": "Caricati {count} giochi in modalità offline.",
+  "settings.apiKey.test": "Testa",
+  "settings.apiKey.testing": "Test in corso...",
+  "settings.apiKey.testMissing": "Inserisci una chiave Steam Web API da testare.",
+  "settings.apiKey.testValid": "La chiave API funziona per {name} ({count} giochi trovati).",
+  "settings.apiKey.testPrivate": "La chiave API funziona per {name}, ma Steam ha restituito 0 giochi (i dettagli dei giochi potrebbero essere privati).",
+  "settings.apiKey.testFailed": "Test della chiave API fallito: {error}",
+  "settings.accountSwitch.action": "Cambia account",
+  "settings.accountSwitch.current": "Attuale",
+  "settings.accountSwitch.none": "Nessun account Steam locale rilevato.",
+  "settings.accountSwitch.unsaved": "Hai modifiche non salvate alle collezioni. Salvale o scartale prima di passare a {name}.",
+  "settings.accountSwitch.saveAndSwitch": "Salva e cambia",
+  "settings.accountSwitch.discardAndSwitch": "Scarta e cambia"
 }

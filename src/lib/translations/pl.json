@@ -2584,5 +2584,21 @@
   "deck.travelReset": "Wyczyść lokalne szczegóły",
   "deck.travelYes": "Tak",
   "deck.travelNo": "Nie",
-  "deck.travelSaved": "Zapisano lokalnie. Wygeneruj pakiet ponownie, aby zastosować zmiany."
+  "deck.travelSaved": "Zapisano lokalnie. Wygeneruj pakiet ponownie, aby zastosować zmiany.",
+  "app.error.continueOffline": "Kontynuuj offline",
+  "app.error.continueOfflineCached": "Kontynuuj offline ({count})",
+  "app.error.offlineEmpty": "Nie znaleziono lokalnej ani zapisanej w pamięci podręcznej biblioteki Steam dla trybu offline.",
+  "app.offline.loaded": "Załadowano {count} gier w trybie offline.",
+  "settings.apiKey.test": "Testuj",
+  "settings.apiKey.testing": "Testowanie...",
+  "settings.apiKey.testMissing": "Wpisz klucz Steam Web API do przetestowania.",
+  "settings.apiKey.testValid": "Klucz API działa dla {name} (znaleziono {count} gier).",
+  "settings.apiKey.testPrivate": "Klucz API działa dla {name}, ale Steam zwrócił 0 gier (szczegóły gier mogą być prywatne).",
+  "settings.apiKey.testFailed": "Test klucza API nie powiódł się: {error}",
+  "settings.accountSwitch.action": "Zmień konto",
+  "settings.accountSwitch.current": "Bieżące",
+  "settings.accountSwitch.none": "Nie wykryto lokalnych kont Steam.",
+  "settings.accountSwitch.unsaved": "Masz niezapisane zmiany w kolekcjach. Zapisz je lub odrzuć przed przełączeniem na {name}.",
+  "settings.accountSwitch.saveAndSwitch": "Zapisz i przełącz",
+  "settings.accountSwitch.discardAndSwitch": "Odrzuć i przełącz"
 }

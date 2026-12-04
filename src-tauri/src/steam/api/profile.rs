@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use crate::http_policy::{client_for_scope, HttpProxyScope};
 
 use super::types::{FriendSummary, PlayerSummary};
-use super::utils::{check_steam_web_api_body, check_steam_web_api_status, request_error};
+use super::utils::{
+    check_steam_web_api_body, check_steam_web_api_status, request_error, steam_api_url,
+};
 
 pub async fn resolve_vanity_url(api_key: String, vanity_url: String) -> Result<String, String> {
     let key = api_key.trim();
@@ -47,11 +49,27 @@ pub async fn fetch_player_summary(
     api_key: String,
     steam_id64: String,
 ) -> Result<PlayerSummary, String> {
-    let key = api_key.trim();
     let client = client_for_scope(HttpProxyScope::SteamApi, None)?;
+    fetch_player_summary_from_base(
+        &client,
+        "https://api.steampowered.com",
+        &api_key,
+        &steam_id64,
+    )
+    .await
+}
+
+pub(super) async fn fetch_player_summary_from_base(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: &str,
+    steam_id64: &str,
+) -> Result<PlayerSummary, String> {
+    let key = api_key.trim();
+    let url = steam_api_url(base_url, "ISteamUser/GetPlayerSummaries/v2/");
     let response = client
-        .get("https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/")
-        .query(&[("key", key), ("steamids", steam_id64.as_str())])
+        .get(url)
+        .query(&[("key", key), ("steamids", steam_id64.trim())])
         .send()
         .await
         .map_err(|error| request_error("Failed to fetch player summary", error))?;

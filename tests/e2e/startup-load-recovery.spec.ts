@@ -65,6 +65,17 @@ async function installStartupFailureOverlay(page: import("@playwright/test").Pag
           );
         }
       }
+      if (command === "test_steam_api_key") {
+        const apiKey = String(args?.apiKey ?? "").trim();
+        if (apiKey !== "valid-new-key") {
+          throw new Error("Steam Web API rejected the API key (HTTP 403 Forbidden).");
+        }
+        return {
+          persona_name: "DemoUser",
+          game_count: 10,
+          library_likely_private: false,
+        };
+      }
       return originalInvoke(command, args);
     };
   });
@@ -126,4 +137,76 @@ test("failed startup screen allows resetting configuration back to setup wizard"
   await page.getByRole("button", { name: "Reset & Re-setup" }).click();
 
   await expect(page.getByRole("button", { name: /Detect Steam/i })).toBeVisible();
+});
+
+test("failed startup screen supports Continue offline using cached owned games", async ({ page }) => {
+  await installTauriMock(page);
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      "repressurizer-app-data:owned_games_cache.json",
+      JSON.stringify({
+        "76561198000000000": {
+          fetchedAt: 1_776_000_000_000,
+          games: [
+            { appid: 632470, name: "Disco Elysium - The Final Cut", playtime_forever: 720, img_icon_url: null, rtime_last_played: 1_775_000_000 },
+            { appid: 1145360, name: "Hades", playtime_forever: 1800, img_icon_url: null, rtime_last_played: 1_776_000_000 },
+          ],
+        },
+      }),
+    );
+  });
+  await installStartupFailureOverlay(page);
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Failed to load library" })).toBeVisible();
+
+  const offlineBtn = page.getByRole("button", { name: /Continue offline/i });
+  await expect(offlineBtn).toBeVisible();
+  await offlineBtn.click();
+
+  await expect(page.locator(".game-card").first()).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /Failed to load library/i })).toBeVisible();
+});
+
+test("settings allows testing API key inline and switching local Steam accounts", async ({ page }) => {
+  await installTauriMock(page);
+  await installStartupFailureOverlay(page);
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Failed to load library" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  const settingsDialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(settingsDialog).toBeVisible();
+
+  // Test invalid key first
+  await settingsDialog.getByRole("button", { name: "Test", exact: true }).click();
+  await expect(settingsDialog.getByText(/API key test failed/i)).toBeVisible();
+
+  // Test valid key, save, and close
+  const apiKeyInput = settingsDialog.getByLabel("Steam Web API Key");
+  await apiKeyInput.fill("valid-new-key");
+  await settingsDialog.getByRole("button", { name: "Test", exact: true }).click();
+  await expect(settingsDialog.getByText(/API key works for DemoUser \(10 games found\)/i)).toBeVisible();
+
+  await settingsDialog.getByRole("button", { name: "Save", exact: true }).click();
+  await settingsDialog.getByRole("button", { name: "Close" }).click();
+  await expect(page.locator(".game-card").first()).toBeVisible();
+
+  // Reopen Settings on General tab and switch account to DeckUser
+  await page.getByRole("button", { name: "Settings" }).click();
+  const generalSettings = page.getByRole("dialog", { name: "Settings" });
+  await expect(generalSettings).toBeVisible();
+  await generalSettings.getByRole("button", { name: "Switch account" }).click();
+  await expect(generalSettings.getByText("DeckUser")).toBeVisible();
+  await generalSettings.getByRole("button", { name: /DeckUser/i }).click();
+
+  // Settings closes and persists the newly selected Steam account
+  await expect(generalSettings).toBeHidden();
+  await expect(page.locator(".game-card").first()).toBeVisible();
+  const switchedId64 = await page.evaluate(() => {
+    const raw = window.localStorage.getItem("repressurizer-settings");
+    return raw ? (JSON.parse(raw) as { steamId64?: string }).steamId64 : null;
+  });
+  expect(switchedId64).toBe("76561198000000001");
 });

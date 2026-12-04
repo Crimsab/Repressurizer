@@ -1,4 +1,4 @@
-use chrono::Utc;
+use crate::time_util;
 use roxmltree::{Document, Node};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -224,7 +224,7 @@ fn parse_games(profile: Node<'_, '_>) -> Vec<DepressurizerImportedGame> {
 }
 
 fn build_collections(games: &[DepressurizerImportedGame]) -> Vec<SteamCollection> {
-    let timestamp = Utc::now().timestamp().max(0) as u64;
+    let timestamp = time_util::now_unix_secs();
     let mut category_games: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
     let mut hidden = BTreeSet::new();
     let mut favorite = BTreeSet::new();

@@ -184,3 +184,10 @@ pub struct FriendSummary {
     pub avatarmedium: String,
     pub friend_since: u64,
 }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ApiKeyTestResult {
+    pub persona_name: Option<String>,
+    pub game_count: usize,
+    pub library_likely_private: bool,
+}

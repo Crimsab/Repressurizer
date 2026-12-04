@@ -48,7 +48,7 @@ repressurizer-integration = { path = "../packages/rust" }
 tokio = { version = "1", features = ["full"] }
 sha2 = "0.11"
 base64 = "0.23"
-chrono = "0.4"
+time = { version = "0.3", features = ["formatting", "parsing"] }
 dirs = "6"
 fs2 = "0.4"
 rusty-leveldb = "4.0.1"

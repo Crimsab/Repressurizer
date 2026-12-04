@@ -2584,5 +2584,21 @@
   "deck.travelReset": "清除本地信息",
   "deck.travelYes": "是",
   "deck.travelNo": "否",
-  "deck.travelSaved": "已保存到本地。重新生成游戏包以应用更改。"
+  "deck.travelSaved": "已保存到本地。重新生成游戏包以应用更改。",
+  "app.error.continueOffline": "离线继续",
+  "app.error.continueOfflineCached": "离线继续 ({count})",
+  "app.error.offlineEmpty": "未找到可用于离线模式的本地或缓存 Steam 库。",
+  "app.offline.loaded": "已在离线模式下加载 {count} 款游戏。",
+  "settings.apiKey.test": "测试",
+  "settings.apiKey.testing": "测试中...",
+  "settings.apiKey.testMissing": "请输入要测试的 Steam Web API 密钥。",
+  "settings.apiKey.testValid": "API 密钥对 {name} 有效（找到 {count} 款游戏）。",
+  "settings.apiKey.testPrivate": "API 密钥对 {name} 有效，但 Steam 返回了 0 款游戏（游戏详情可能为私密）。",
+  "settings.apiKey.testFailed": "API 密钥测试失败：{error}",
+  "settings.accountSwitch.action": "切换账号",
+  "settings.accountSwitch.current": "当前",
+  "settings.accountSwitch.none": "未检测到本地 Steam 账号。",
+  "settings.accountSwitch.unsaved": "您有未保存的合集更改。切换到 {name} 之前请先保存或放弃。",
+  "settings.accountSwitch.saveAndSwitch": "保存并切换",
+  "settings.accountSwitch.discardAndSwitch": "放弃并切换"
 }

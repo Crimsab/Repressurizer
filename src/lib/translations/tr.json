@@ -2584,5 +2584,21 @@
   "deck.travelReset": "Yerel bilgileri temizle",
   "deck.travelYes": "Evet",
   "deck.travelNo": "Hayır",
-  "deck.travelSaved": "Yerel olarak kaydedildi. Değişiklikleri uygulamak için paketi yeniden oluşturun."
+  "deck.travelSaved": "Yerel olarak kaydedildi. Değişiklikleri uygulamak için paketi yeniden oluşturun.",
+  "app.error.continueOffline": "Çevrimdışı devam et",
+  "app.error.continueOfflineCached": "Çevrimdışı devam et ({count})",
+  "app.error.offlineEmpty": "Çevrimdışı mod için önbelleğe alınmış veya yerel Steam kütüphanesi bulunamadı.",
+  "app.offline.loaded": "Çevrimdışı modda {count} oyun yüklendi.",
+  "settings.apiKey.test": "Test et",
+  "settings.apiKey.testing": "Test ediliyor...",
+  "settings.apiKey.testMissing": "Test etmek için bir Steam Web API anahtarı girin.",
+  "settings.apiKey.testValid": "API anahtarı {name} için çalışıyor ({count} oyun bulundu).",
+  "settings.apiKey.testPrivate": "API anahtarı {name} için çalışıyor ancak Steam 0 oyun döndürdü (Oyun ayrıntıları gizli olabilir).",
+  "settings.apiKey.testFailed": "API anahtarı testi başarısız: {error}",
+  "settings.accountSwitch.action": "Hesap değiştir",
+  "settings.accountSwitch.current": "Geçerli",
+  "settings.accountSwitch.none": "Yerel Steam hesabı algılanmadı.",
+  "settings.accountSwitch.unsaved": "Kaydedilmemiş koleksiyon değişiklikleriniz var. {name} hesabına geçmeden önce bunları kaydedin veya yoksayın.",
+  "settings.accountSwitch.saveAndSwitch": "Kaydet ve geç",
+  "settings.accountSwitch.discardAndSwitch": "Yoksay ve geç"
 }

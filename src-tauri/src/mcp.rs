@@ -1046,7 +1046,7 @@ fn create_collection(args: &Value) -> Result<Value, String> {
         name: name.to_string(),
         added: deduped_app_ids.clone(),
         removed: Vec::new(),
-        timestamp: chrono::Utc::now().timestamp().max(0) as u64,
+        timestamp: crate::time_util::now_unix_secs(),
         is_deleted: false,
         is_dynamic: false,
     });

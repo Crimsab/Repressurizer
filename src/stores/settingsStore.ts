@@ -219,9 +219,31 @@ function normalizeLibraryRefreshCacheMode(raw: Partial<AppSettings>): LibraryRef
   return defaults.libraryRefreshCacheMode;
 }
 
+const SETTINGS_STORAGE_KEY = "repressurizer-settings";
+const SETTINGS_DISK_SYNCED_KEY = "repressurizer-settings-disk-synced";
+
+function isTauriDesktopRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+function markSettingsDiskSynced(synced: boolean) {
+  try {
+    if (synced) localStorage.setItem(SETTINGS_DISK_SYNCED_KEY, "1");
+    else localStorage.removeItem(SETTINGS_DISK_SYNCED_KEY);
+  } catch {}
+}
+
+function wasSettingsDiskSynced(): boolean {
+  try {
+    return localStorage.getItem(SETTINGS_DISK_SYNCED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 function loadFromStorage(): NormalizedAppSettings {
   try {
-    const raw = localStorage.getItem("repressurizer-settings");
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (raw) return normalizeSettings(JSON.parse(raw));
   } catch {}
   return defaults;
@@ -349,9 +371,12 @@ function syncHttpPolicy(proxySettings: AppSettings["proxySettings"]) {
 
 function saveToStorage(state: AppSettings) {
   const data = JSON.stringify(state);
-  try { localStorage.setItem("repressurizer-settings", data); } catch {}
+  try { localStorage.setItem(SETTINGS_STORAGE_KEY, data); } catch {}
   void enqueuePersistence("settings.json", () => data,
-    (data) => invoke("save_app_data", { key: "settings.json", data })).catch(() => {});
+    async (payload) => {
+      await invoke("save_app_data", { key: "settings.json", data: payload });
+      if (isTauriDesktopRuntime()) markSettingsDiskSynced(true);
+    }).catch(() => {});
   syncHttpPolicy(state.proxySettings);
 }
 
@@ -423,7 +448,20 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     try {
       await flushPersistence("settings.json");
       const raw = await invoke<string | null>("load_app_data", { key: "settings.json" });
-      if (!raw) return;
+      if (!raw) {
+        // If settings.json was previously synced on desktop and is now missing
+        // (e.g. user deleted AppData to reset config), clear stale WebView
+        // localStorage instead of resurrecting deleted credentials.
+        if (isTauriDesktopRuntime() && wasSettingsDiskSynced() && settingsRevision === revision) {
+          markSettingsDiskSynced(false);
+          try { localStorage.removeItem(SETTINGS_STORAGE_KEY); } catch {}
+          invalidateRuntime();
+          syncHttpPolicy(defaults.proxySettings);
+          set(defaults);
+        }
+        return;
+      }
+      if (isTauriDesktopRuntime()) markSettingsDiskSynced(true);
       const parsed = JSON.parse(raw) as Partial<AppSettings>;
       set((state) => {
         if (settingsRevision !== revision) return state;
@@ -435,7 +473,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
         }
         const next = normalizeSettings(source);
         if (next.steamId64 !== state.steamId64 || next.steamId3 !== state.steamId3 || next.steamPath !== state.steamPath) invalidateRuntime();
-        try { localStorage.setItem("repressurizer-settings", JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next)); } catch {}
         syncHttpPolicy(next.proxySettings);
         return next;
       });

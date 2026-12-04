@@ -1,4 +1,4 @@
-use chrono::Datelike;
+use crate::time_util;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
@@ -883,8 +883,8 @@ pub(super) fn format_store_release_timestamp(timestamp: u64) -> Option<String> {
         return None;
     }
 
-    let date = chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp as i64, 0)?;
-    let month = STORE_RELEASE_MONTHS.get(date.month0() as usize)?;
+    let date = time_util::from_unix_secs(timestamp as i64)?;
+    let month = STORE_RELEASE_MONTHS.get((u8::from(date.month()) - 1) as usize)?;
     Some(format!("{} {}, {}", date.day(), month, date.year()))
 }
 

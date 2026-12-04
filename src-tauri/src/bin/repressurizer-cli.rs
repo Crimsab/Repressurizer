@@ -652,7 +652,7 @@ fn diagnostics(steam_path: &str, steam_id3: &str, steam_id64: &str) -> Value {
         .unwrap_or(0);
 
     json!({
-        "generatedAt": chrono::Utc::now().to_rfc3339(),
+        "generatedAt": repressurizer_lib::time_util::now_rfc3339(),
         "app": {
             "name": "Repressurizer",
             "version": env!("CARGO_PKG_VERSION"),

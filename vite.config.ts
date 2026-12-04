@@ -30,12 +30,16 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (!id.includes("node_modules")) return undefined;
-          if (id.includes("@tauri-apps")) return "vendor-tauri";
-          if (id.includes("@phosphor-icons")) return undefined;
-          if (/node_modules\/(react|react-dom|scheduler)\//.test(id.replaceAll("\\", "/"))) return "vendor-react";
-          if (id.includes("zustand")) return "vendor-state";
-          if (id.includes("html-to-image")) return "vendor-export";
+          const normalized = id.replaceAll("\\", "/");
+          if (normalized.includes("/src/lib/translations/en.json")) return "locale-en";
+          if (normalized.includes("/src/lib/changelog") || normalized.includes("/src/lib/generatedChangelog.json")) return "app-changelog";
+          if (normalized.includes("/src/stores/")) return "app-stores";
+          if (!normalized.includes("node_modules")) return undefined;
+          if (normalized.includes("@tauri-apps")) return "vendor-tauri";
+          if (normalized.includes("@phosphor-icons")) return "vendor-icons";
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(normalized)) return "vendor-react";
+          if (normalized.includes("zustand")) return "vendor-state";
+          if (normalized.includes("html-to-image")) return "vendor-export";
           return "vendor";
         },
       },

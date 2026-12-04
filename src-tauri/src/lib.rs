@@ -10,6 +10,7 @@ mod integration_descriptor;
 mod integration_runtime;
 pub mod mcp;
 pub mod steam;
+pub mod time_util;
 
 mod app_data;
 mod io_task;
@@ -606,7 +607,7 @@ fn create_diary_backup(description: String) -> Result<String, String> {
     let root = diary_backups_root()?;
     std::fs::create_dir_all(&root)
         .map_err(|error| format!("Failed to create diary backups folder: {error}"))?;
-    let timestamp = chrono::Utc::now().format("%Y%m%d_%H%M%S").to_string();
+    let timestamp = crate::time_util::now_compact_timestamp();
     let mut name = format!("diary-backup-{timestamp}");
     let mut attempt = 1;
     while root.join(&name).exists() && attempt < 10_000 {
@@ -1215,6 +1216,7 @@ pub fn run() {
             depressurizer_database::import_depressurizer_database,
             depressurizer_profile::import_depressurizer_profile,
             steam_api::fetch_library,
+            steam_api::test_steam_api_key,
             steam_api::fetch_steam_app_list,
             steam_api::fetch_game_details,
             steam_api::fetch_store_release_date,

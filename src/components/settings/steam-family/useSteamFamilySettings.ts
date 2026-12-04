@@ -17,6 +17,7 @@ import { useGameStore } from "../../../stores/gameStore";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { useProviderHealthStore } from "../../../stores/providerHealthStore";
 import { useLibraryInboxStore } from "../../../stores/libraryInboxStore";
+import { runtimeGeneration } from "../../../lib/runtimeGeneration";
 
 type SetTransientMessage = (message: string, ttlMs?: number) => void;
 
@@ -142,6 +143,7 @@ export function useSteamFamilySettings(
       setAccessToken(normalizedAccessToken);
     }
     const startedAt = performance.now();
+    const generation = runtimeGeneration();
     console.groupCollapsed("[Repressurizer] Steam Family probe");
     console.info("Starting Steam Family probe", {
       hasSavedWebApiKey: Boolean(apiKey),
@@ -152,6 +154,7 @@ export function useSteamFamilySettings(
     try {
       if (normalizedAccessToken) {
         const cache = await saveSteamFamilyToken(normalizedAccessToken, false);
+        if (generation !== runtimeGeneration()) return;
         if (cache) applyTokenCache(cache);
       }
 
@@ -161,6 +164,7 @@ export function useSteamFamilySettings(
         steamId64 || undefined,
         includeNonGames
       );
+      if (generation !== runtimeGeneration()) return;
       console.info("Steam Family probe result", {
         authUsed: familyResult.auth_used,
         familyGroupId: redactTail(familyResult.family_groupid),
@@ -184,10 +188,12 @@ export function useSteamFamilySettings(
       mergeGames(familyAppsToOwnedGames(familyResult.apps));
       if (familyResult.auth_used === "access_token" && normalizedAccessToken) {
         const cache = await saveSteamFamilyToken(normalizedAccessToken, true);
+        if (generation !== runtimeGeneration()) return;
         if (cache) applyTokenCache(cache);
       }
       setMessage(t("settings.family.loaded", { auth: familyResult.auth_used }));
     } catch (error) {
+      if (generation !== runtimeGeneration()) return;
       useProviderHealthStore.getState().recordError("steam-family", error);
       useLibraryInboxStore.getState().observeProviderHealth(useProviderHealthStore.getState().providers);
       console.error("Steam Family probe failed", {

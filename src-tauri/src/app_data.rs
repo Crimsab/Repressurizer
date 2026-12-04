@@ -71,6 +71,8 @@ pub(crate) fn should_sync_app_data(key: &str) -> bool {
             | "achievements.json"
             | "friends.json"
             | "wishlist.json"
+            | "owned_games_cache.json"
+            | "protondb_cache.json"
     )
 }
 
@@ -463,7 +465,7 @@ pub(crate) fn append_integration_audit(
                 let _ = std::fs::rename(&path, rotated);
             }
             let record = serde_json::json!({
-                "timestamp": chrono::Utc::now().to_rfc3339(),
+                "timestamp": crate::time_util::now_rfc3339(),
                 "operation": operation,
                 "status": status,
                 "details": details,

@@ -331,7 +331,7 @@ fn build_library_snapshot(data: SnapshotData, settings: &AutomationSettings) -> 
     let checksum = format!("fnv1a32:{:08x}", fnv1a32(&stable_stringify(&payload)));
 
     json!({
-        "generatedAt": Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+        "generatedAt": crate::time_util::now_rfc3339_millis(),
         "schemaVersion": payload["schemaVersion"],
         "source": payload["source"],
         "steam": payload["steam"],

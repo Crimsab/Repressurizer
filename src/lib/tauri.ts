@@ -202,6 +202,19 @@ export async function fetchLibrary(
   return invoke<OwnedGame[]>("fetch_library", { apiKey, steamId64 });
 }
 
+export interface ApiKeyTestResult {
+  persona_name: string | null;
+  game_count: number;
+  library_likely_private: boolean;
+}
+
+export async function testSteamApiKey(
+  apiKey: string,
+  steamId64: string
+): Promise<ApiKeyTestResult> {
+  return invoke<ApiKeyTestResult>("test_steam_api_key", { apiKey, steamId64 });
+}
+
 export interface SteamAppListItem {
   appid: number;
   name: string;
