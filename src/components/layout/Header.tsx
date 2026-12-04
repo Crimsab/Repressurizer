@@ -308,6 +308,9 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
         case "wishlist":
           setShowWishlist(true);
           break;
+        case "friends":
+          setShowFriendCompare(true);
+          break;
         case "recommend":
           setShowRecommend(true);
           break;

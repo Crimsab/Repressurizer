@@ -9,6 +9,7 @@ import {
   Funnel,
   Globe,
   Playlist,
+  Sparkle,
   Spinner,
   Star,
   Tag,
@@ -26,6 +27,7 @@ import {
   useGameStore,
 } from "../../../stores/gameStore";
 import { useSettingsStore } from "../../../stores/settingsStore";
+import { useCategoryStore } from "../../../stores/categoryStore";
 import { useSteamRatingsStore } from "../../../stores/steamRatingsStore";
 import { useBackgroundFetchStore } from "../../../stores/backgroundFetchStore";
 import { useHltbStore } from "../../../stores/hltbStore";
@@ -82,6 +84,7 @@ export function ChooseStep({
   onChoose,
   onRunPresets,
   onRunPresetsCachedOnly,
+  onSmartSyncUncategorized,
   onLoadPreset,
   onDeletePreset,
   onMovePreset,
@@ -92,6 +95,7 @@ export function ChooseStep({
   onChoose: (t: CategorizerType) => void;
   onRunPresets: () => void;
   onRunPresetsCachedOnly: () => void;
+  onSmartSyncUncategorized: () => void;
   onLoadPreset: (preset: AutoCategorizePreset) => void;
   onDeletePreset: (id: string) => void;
   onMovePreset: (id: string, direction: -1 | 1) => void;
@@ -100,6 +104,11 @@ export function ChooseStep({
   const t = useT();
   const gameCount = useGameStore((s) => Object.keys(s.games).length);
   const games = useGameStore((s) => s.games);
+  const collections = useCategoryStore((s) => s.collections);
+  const uncategorizedCount = useMemo(() => {
+    const categorized = new Set(collections.flatMap((c) => c.added));
+    return Object.keys(games).map(Number).filter((id) => !categorized.has(id)).length;
+  }, [collections, games]);
   const details = useGameStore((s) => s.details);
   const detailsCacheMaxAgeDays = useSettingsStore((s) => s.detailsCacheMaxAgeDays);
   const ratings = useSteamRatingsStore((s) => s.ratings);
@@ -313,7 +322,19 @@ export function ChooseStep({
             <p className="text-[11px] font-medium uppercase tracking-wider text-repressurizer-text-faint">
               {t("auto.presets.saved")}
             </p>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={onSmartSyncUncategorized}
+                disabled={uncategorizedCount === 0}
+                className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-repressurizer-accent/35 bg-repressurizer-accent/10 px-2.5 py-1 text-[11px] font-medium text-repressurizer-accent transition-colors hover:bg-repressurizer-accent/20 disabled:opacity-40"
+              >
+                <Sparkle size={12} weight="duotone" />
+                {t("auto.presets.smartSync")}
+                <span className="font-mono text-[10px] tabular-nums text-repressurizer-accent/80">
+                  {uncategorizedCount}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={onRunPresetsCachedOnly}

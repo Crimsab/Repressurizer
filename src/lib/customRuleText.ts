@@ -13,6 +13,7 @@ import type {
 } from "./customAutoCategorize";
 import { customRuleConnectors } from "./customAutoCategorize";
 import { hltbModeLabel } from "./hltb";
+import { protonDbTierLabel } from "./protondb";
 import type { TranslationKey } from "./i18n";
 import type { HltbTimeMode } from "./types";
 
@@ -199,6 +200,8 @@ export function describeConditionText(condition: CustomRuleConditionV1, t: Trans
       return describeMetadataNumber(condition, t);
     case "diary":
       return describeDiary(condition, t);
+    case "protondb":
+      return `ProtonDB ${protonDbTierLabel(condition.tier)}${condition.mode === "atLeast" ? "+" : ""}`;
     default:
       return "";
   }

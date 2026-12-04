@@ -44,6 +44,8 @@ import { useDeckPackStore } from "./stores/deckPackStore";
 import { useCommunityRulePackStore } from "./stores/communityRulePackStore";
 import { useMetadataHealthStore } from "./stores/metadataHealthStore";
 import { useAppIdImportStore } from "./stores/appIdImportStore";
+import { useProtonDbStore } from "./stores/protonDbStore";
+import { useCustomArtworkStore } from "./stores/customArtworkStore";
 import {
   fetchLibrary,
   loadCollections,
@@ -338,6 +340,8 @@ function AppContent() {
   const hydrateCommunityPacks = useCommunityRulePackStore((s) => s.hydrate);
   const hydrateMetadataHealth = useMetadataHealthStore((s) => s.hydrate);
   const hydrateAppIdImports = useAppIdImportStore((s) => s.hydrate);
+  const hydrateProtonDb = useProtonDbStore((s) => s.hydrate);
+  const hydrateCustomArtwork = useCustomArtworkStore((s) => s.hydrate);
   const profileSync = useProfileSyncStore(useShallow((state) => ({ hydrated: state.hydrated, folder: state.folder, automatic: state.automatic, paused: state.paused, intervalMinutes: state.intervalMinutes, lastSyncAt: state.lastSyncAt })));
   const hydrateSettingsFromDisk = useSettingsStore((s) => s.hydrateFromDisk);
   const setCollections = useCategoryStore((s) => s.setCollections);
@@ -996,6 +1000,8 @@ function AppContent() {
     hydrateCommunityPacks();
     hydrateMetadataHealth();
     hydrateAppIdImports();
+    hydrateProtonDb();
+    hydrateCustomArtwork();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [interactiveStartupReady]);
 

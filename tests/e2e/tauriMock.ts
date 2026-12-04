@@ -736,6 +736,20 @@ export async function installTauriMock(page: Page) {
               first_launch_online: false,
             };
           }
+          case "fetch_protondb_summary": {
+            const appId = Number(args?.appId ?? 0);
+            const tier = appId === 1145360 ? "platinum" : appId === 632470 ? "gold" : "silver";
+            return {
+              appId,
+              tier,
+              bestReportedTier: tier,
+              trendingTier: tier,
+              confidence: "strong",
+              score: 0.9,
+              total: 320,
+              fetchedAt: Date.now(),
+            };
+          }
           case "fetch_steam_review_summary": {
             const appId = Number(args?.appId ?? args?.app_id ?? 0);
             return {

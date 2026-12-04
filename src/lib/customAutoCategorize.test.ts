@@ -443,4 +443,20 @@ describe("custom rule inspection", () => {
     expect(duplicate.warnings).toContain("This rule matches at least 80% of the library.");
     expect(duplicate.warnings).toContain("This rule contains duplicate conditions.");
   });
+
+  it("evaluates ProtonDB custom conditions with exact and minimum tier modes", () => {
+    const result = evaluateCustomAutoCat({
+      ...inspectionInput,
+      protonDb: {
+        1: { appId: 1, tier: "platinum", total: 120, fetchedAt: 1000 },
+        2: { appId: 2, tier: "silver", total: 40, fetchedAt: 1000 },
+      },
+      config: config("Deck Ready", [
+        { id: "pdb", kind: "protondb", mode: "atLeast", tier: "gold" },
+      ]),
+    });
+
+    expect(result.assignments["Deck Ready"]).toEqual([1]);
+    expect(result.processed_app_ids).toEqual([1, 2]);
+  });
 });

@@ -14,6 +14,7 @@ import {
 } from "../../../stores/autoCategorizeStore";
 import { useBackgroundFetchStore } from "../../../stores/backgroundFetchStore";
 import { useHltbStore } from "../../../stores/hltbStore";
+import { useProtonDbStore } from "../../../stores/protonDbStore";
 import { useSteamRatingsStore } from "../../../stores/steamRatingsStore";
 import { useDiaryStore } from "../../../stores/diaryStore";
 import { useStatusStore, type GameStatus } from "../../../stores/statusStore";
@@ -665,6 +666,32 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     });
   };
 
+  const handleSmartSyncUncategorized = async () => {
+    const presets = [...persist.presets];
+    if (presets.length === 0) return;
+    if (!preparePresetDestination(presets)) return;
+    const categorizedIds = new Set(collections.flatMap((c) => c.added));
+    const uncategorizedCount = Object.keys(games)
+      .map(Number)
+      .filter((appid) => !categorizedIds.has(appid)).length;
+    if (uncategorizedCount === 0) {
+      setRunError(t("auto.presets.smartSyncEmpty"));
+      return;
+    }
+    if (presets.some((preset) => categorizerNeedsRatings(preset.type, preset.config))) {
+      await ensureSteamRatingsHydrated();
+    }
+    setRunError("");
+    setFetchError("");
+    setWaitingForFetch(false);
+    setPendingPresetRun(null);
+    await runPresetSequence(presets, {
+      cachedOnly: true,
+      uncategorizedOnly: true,
+      uncategorizedCount,
+    });
+  };
+
   // ---- Step: configure → run ----
   const guardIncompleteCustomConditions = (): boolean => {
     if (type !== "custom") return false;
@@ -809,33 +836,42 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   const runCategorizerConfig = useCallback(async (
     runType: CategorizerType,
     config: AutoCategorizePresetConfig,
-    options: { cachedOnly?: boolean } = {}
+    options: { cachedOnly?: boolean; uncategorizedOnly?: boolean } = {}
   ): Promise<CategorizeResult> => {
-    const allGames = Object.values(games);
+    const categorizedIds = options.uncategorizedOnly
+      ? new Set(collections.flatMap((c) => c.added))
+      : null;
+    const scopedGames = categorizedIds
+      ? Object.fromEntries(
+          Object.entries(games).filter(([id]) => !categorizedIds.has(Number(id)))
+        )
+      : games;
+    const allGames = Object.values(scopedGames);
     const ratingsForRun = useSteamRatingsStore.getState().ratings;
     const gamesForRun = options.cachedOnly && categorizerNeedsRatings(runType, config)
       ? allGames.filter((game) => isSteamRatingFresh(ratingsForRun[game.appid]))
       : allGames;
     const allDetails = options.cachedOnly && categorizerNeedsDetails(runType, config)
-      ? detailsReadyForType(runType, games, details, config)
-      : currentGameDetails(games, details, detailsCacheMaxAgeDays);
+      ? detailsReadyForType(runType, scopedGames, details, config)
+      : currentGameDetails(scopedGames, details, detailsCacheMaxAgeDays);
 
     if (runType === "custom") {
       return evaluateCustomAutoCat({
         config: normalizeCustomAutoCatConfig(config),
-        games,
+        games: scopedGames,
         details,
         collections,
         hltbData,
         ratings: ratingsForRun,
         hltbTimeMode,
         detailsCacheMaxAgeDays,
+        protonDb: useProtonDbStore.getState().summaries,
         diary: {
           entries: diaryEntries,
           statuses: gameStatuses,
           ratings: userReviews,
           journal: diaryJournal,
-          pageAppIds: new Set(diaryPages.flatMap((page) => page.scope === "all" ? Object.keys(games).map(Number) : page.appIds)),
+          pageAppIds: new Set(diaryPages.flatMap((page) => page.scope === "all" ? Object.keys(scopedGames).map(Number) : page.appIds)),
         },
       });
     }
@@ -992,7 +1028,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
   const runPresetSequence = useCallback(async (
     presets: AutoCategorizePreset[],
-    options: { cachedOnly?: boolean; skippedDetails?: number } = {}
+    options: { cachedOnly?: boolean; skippedDetails?: number; uncategorizedOnly?: boolean; uncategorizedCount?: number } = {}
   ) => {
     setRunError("");
     try {
@@ -1000,14 +1036,17 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
       for (const preset of presets) {
         const rawPresetResult = await runCategorizerConfig(preset.type, preset.config, options);
-        const categorizedResult = options.cachedOnly
+        const categorizedResult = options.cachedOnly || options.uncategorizedOnly
           ? rawPresetResult
           : withExpectedAutoCategories(rawPresetResult, preset.type, preset.config);
         const presetResult = withConservativeMetadataScopes(categorizedResult, preset.type);
         presetResults.push(presetResult);
       }
 
-      const res = combineAutoCategorizePresetResults(presetResults, Object.keys(games).length);
+      const res = combineAutoCategorizePresetResults(
+        presetResults,
+        options.uncategorizedOnly ? (options.uncategorizedCount ?? 0) : Object.keys(games).length,
+      );
 
       setResult(res);
       useLibraryInboxStore.getState().addAutoCatProposal(
@@ -1020,9 +1059,13 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
         name: preset.name,
         config: preset.config,
       })));
-      setPreviewNotice(options.cachedOnly
-        ? t("auto.cachedOnlyNotice", { count: options.skippedDetails ?? 0 })
-        : "");
+      setPreviewNotice(
+        options.uncategorizedOnly
+          ? t("auto.presets.smartSyncNotice", { count: options.uncategorizedCount ?? 0 })
+          : options.cachedOnly
+            ? t("auto.cachedOnlyNotice", { count: options.skippedDetails ?? 0 })
+            : "",
+      );
       persist.set({ lastResult: res });
       gotoStep("preview");
     } catch (e) {
@@ -1279,6 +1322,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
               onChoose={handleChoose}
               onRunPresets={handleRunPresets}
               onRunPresetsCachedOnly={handleRunPresetsCachedOnly}
+              onSmartSyncUncategorized={handleSmartSyncUncategorized}
               onLoadPreset={handleLoadPreset}
               onDeletePreset={handleDeletePreset}
               onMovePreset={handleMovePreset}

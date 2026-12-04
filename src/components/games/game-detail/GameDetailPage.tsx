@@ -41,6 +41,13 @@ import type {
 } from "../../../lib/types";
 import { useT } from "../../../lib/i18n";
 import { useSteamRatingsStore } from "../../../stores/steamRatingsStore";
+import { useProtonDbStore } from "../../../stores/protonDbStore";
+import {
+  useCustomArtworkStore,
+  steamGridDbSearchUrl,
+  validateCustomArtworkUrl,
+} from "../../../stores/customArtworkStore";
+import { protonDbBadgeClasses, protonDbTierLabel } from "../../../lib/protondb";
 import { steamReviewTone } from "../../../lib/steamRatings";
 import { fullNumber, STEAM_REVIEW_TONE_CLASS } from "../../../lib/steamReviewDisplay";
 import {
@@ -50,6 +57,7 @@ import {
   Trophy,
   ArrowSquareOut,
   ArrowsClockwise,
+  Image as ImageIcon,
 } from "@phosphor-icons/react";
 
 interface GameDetailPageProps {
@@ -60,6 +68,11 @@ interface GameDetailPageProps {
 export function GameDetailPage({ game, onClose }: GameDetailPageProps) {
   const t = useT();
   const steamRating = useSteamRatingsStore((s) => s.ratings[game.appid]);
+  const protonDbSummary = useProtonDbStore((s) => s.summaries[game.appid]);
+  const fetchProtonDb = useProtonDbStore((s) => s.fetchOne);
+  const customArtwork = useCustomArtworkStore((s) => s.overrides[game.appid]);
+  const setCustomArtwork = useCustomArtworkStore((s) => s.setArtwork);
+  const clearCustomArtwork = useCustomArtworkStore((s) => s.clearArtwork);
   const {
     apiKey,
     steamId64,
@@ -100,6 +113,35 @@ export function GameDetailPage({ game, onClose }: GameDetailPageProps) {
   const [samBackupsLoading, setSamBackupsLoading] = useState(false);
   const [samBackupsError, setSamBackupsError] = useState("");
   const [tab, setTab] = useState<"info" | "achievements">("info");
+  const [artworkOpen, setArtworkOpen] = useState(false);
+  const [headerUrlDraft, setHeaderUrlDraft] = useState(customArtwork?.headerUrl ?? "");
+  const [capsuleUrlDraft, setCapsuleUrlDraft] = useState(customArtwork?.capsuleUrl ?? "");
+  const [artworkError, setArtworkError] = useState("");
+
+  useEffect(() => {
+    setHeaderUrlDraft(customArtwork?.headerUrl ?? "");
+    setCapsuleUrlDraft(customArtwork?.capsuleUrl ?? "");
+    setArtworkError("");
+  }, [game.appid, customArtwork?.headerUrl, customArtwork?.capsuleUrl]);
+
+  useEffect(() => {
+    void fetchProtonDb(game.appid);
+  }, [fetchProtonDb, game.appid]);
+
+  const handleSaveArtwork = () => {
+    const validHeader = validateCustomArtworkUrl(headerUrlDraft);
+    const validCapsule = validateCustomArtworkUrl(capsuleUrlDraft);
+    if (validHeader === null || validCapsule === null) {
+      setArtworkError(t("detail.artwork.invalidUrl"));
+      return;
+    }
+    setArtworkError("");
+    setCustomArtwork(game.appid, {
+      headerUrl: validHeader,
+      capsuleUrl: validCapsule,
+    });
+    setArtworkOpen(false);
+  };
 
   const cachedAchievementSummary = useAchievementsStore((s) => s.summaries[game.appid]);
   const steamToolsSamEnabled = steamToolsEnabled && steamToolsAchievementWritesEnabled;
@@ -553,6 +595,20 @@ export function GameDetailPage({ game, onClose }: GameDetailPageProps) {
                   {details.metacritic_score}
                 </span>
               )}
+              {protonDbSummary && protonDbSummary.tier !== "pending" && (
+                <button
+                  type="button"
+                  data-testid="detail-protondb-badge"
+                  onClick={() => openPath(`https://www.protondb.com/app/${game.appid}`)}
+                  title={t("detail.protondb.tooltip", {
+                    tier: protonDbTierLabel(protonDbSummary.tier),
+                    count: protonDbSummary.total,
+                  })}
+                  className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-opacity hover:opacity-90 ${protonDbBadgeClasses(protonDbSummary.tier)}`}
+                >
+                  ProtonDB · {protonDbTierLabel(protonDbSummary.tier)}
+                </button>
+              )}
             </div>
           </div>
           <div className="absolute right-14 top-4 rounded-lg bg-black/40 p-0.5 backdrop-blur-sm">
@@ -600,6 +656,19 @@ export function GameDetailPage({ game, onClose }: GameDetailPageProps) {
           </button>
           <div className="min-w-1 flex-1" />
           <button
+            type="button"
+            onClick={() => setArtworkOpen((prev) => !prev)}
+            aria-label={t("detail.artwork.title")}
+            className={`btn-press inline-flex h-full shrink-0 items-center gap-1.5 px-3 text-sm transition-colors sm:px-4 ${
+              artworkOpen || customArtwork
+                ? "text-repressurizer-accent"
+                : "text-repressurizer-text-muted hover:text-white"
+            }`}
+          >
+            <ImageIcon size={14} weight={customArtwork ? "fill" : "regular"} />
+            <span className="hidden sm:inline">{t("detail.artwork.title")}</span>
+          </button>
+          <button
             onClick={handleRefreshDetails}
             disabled={refreshingDetails}
             aria-label={t("settings.refresh")}
@@ -620,6 +689,83 @@ export function GameDetailPage({ game, onClose }: GameDetailPageProps) {
 
         {/* Content */}
         <div className="min-h-0 overflow-y-auto p-6" data-game-detail-scroll>
+          {artworkOpen && (
+            <div
+              data-testid="detail-artwork-panel"
+              className="mb-5 rounded-xl border border-repressurizer-border bg-repressurizer-bg p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-repressurizer-text-faint">
+                  {t("detail.artwork.title")}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => openPath(steamGridDbSearchUrl(String(game.name ?? "")))}
+                  className="btn-press inline-flex items-center gap-1 text-xs font-medium text-repressurizer-accent hover:text-repressurizer-accent-hover"
+                >
+                  <ArrowSquareOut size={13} />
+                  {t("detail.artwork.browseSteamGridDb")}
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-repressurizer-text-muted">
+                    {t("detail.artwork.headerUrl")}
+                  </span>
+                  <input
+                    type="url"
+                    value={headerUrlDraft}
+                    onChange={(e) => setHeaderUrlDraft(e.target.value)}
+                    placeholder="https://cdn2.steamgriddb.com/..."
+                    className="h-9 w-full rounded-lg border border-repressurizer-border bg-repressurizer-surface px-3 text-xs text-repressurizer-text placeholder:text-repressurizer-text-faint focus:border-repressurizer-accent focus:outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-repressurizer-text-muted">
+                    {t("detail.artwork.capsuleUrl")}
+                  </span>
+                  <input
+                    type="url"
+                    value={capsuleUrlDraft}
+                    onChange={(e) => setCapsuleUrlDraft(e.target.value)}
+                    placeholder="https://cdn2.steamgriddb.com/..."
+                    className="h-9 w-full rounded-lg border border-repressurizer-border bg-repressurizer-surface px-3 text-xs text-repressurizer-text placeholder:text-repressurizer-text-faint focus:border-repressurizer-accent focus:outline-none"
+                  />
+                </label>
+              </div>
+              {artworkError && (
+                <p className="text-xs text-repressurizer-danger">{artworkError}</p>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                {customArtwork && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearCustomArtwork(game.appid);
+                      setArtworkOpen(false);
+                    }}
+                    className="btn-press rounded-lg border border-repressurizer-danger/30 px-3 py-1.5 text-xs font-medium text-repressurizer-danger hover:bg-repressurizer-danger/10"
+                  >
+                    {t("detail.artwork.reset")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setArtworkOpen(false)}
+                  className="btn-press rounded-lg border border-repressurizer-border bg-repressurizer-surface px-3 py-1.5 text-xs font-medium text-repressurizer-text-muted hover:text-white"
+                >
+                  {t("common.cancel")}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveArtwork}
+                  className="btn-press rounded-lg bg-repressurizer-accent px-3.5 py-1.5 text-xs font-medium text-white hover:bg-repressurizer-accent-hover"
+                >
+                  {t("settings.apiKey.save")}
+                </button>
+              </div>
+            </div>
+          )}
           {tab === "info" && (
             <GameInfoTab
               details={details}
