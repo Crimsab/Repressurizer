@@ -1044,13 +1044,15 @@ function AppContent() {
   }, []);
 
   const openRecoverySettings = () => {
-    const current = useSettingsStore.getState();
-    recoverySettingsSnapshotRef.current = {
-      apiKey: current.apiKey,
-      steamId64: current.steamId64,
-      steamPath: current.steamPath,
-      proxySettings: JSON.stringify(current.proxySettings),
-    };
+    if (!recoverySettingsSnapshotRef.current) {
+      const current = useSettingsStore.getState();
+      recoverySettingsSnapshotRef.current = {
+        apiKey: current.apiKey,
+        steamId64: current.steamId64,
+        steamPath: current.steamPath,
+        proxySettings: JSON.stringify(current.proxySettings),
+      };
+    }
     setShowRecoverySettings(true);
   };
 
@@ -1065,17 +1067,17 @@ function AppContent() {
       current.steamId64 !== snapshot.steamId64 ||
       current.steamPath !== snapshot.steamPath ||
       JSON.stringify(current.proxySettings) !== snapshot.proxySettings;
-    if (connectionChanged && reloadError && gameCount === 0) {
+    if (connectionChanged && reloadError) {
       void reloadLibraryRef.current(true);
     }
   };
 
   useEffect(() => {
-    if (!settings.setupComplete || gameCount > 0) {
+    if (!settings.setupComplete || !reloadError) {
       setShowRecoverySettings(false);
       recoverySettingsSnapshotRef.current = null;
     }
-  }, [settings.setupComplete, gameCount]);
+  }, [settings.setupComplete, reloadError]);
 
   useEffect(() => {
     if (!settings.setupComplete || !reloadError || gameCount > 0) return;
@@ -1104,6 +1106,12 @@ function AppContent() {
     />
   ) : null;
 
+  const recoverySettingsDialog = showRecoverySettings ? (
+    <Suspense fallback={null}>
+      <SettingsPage initialTab="steam" onClose={closeRecoverySettings} />
+    </Suspense>
+  ) : null;
+
   let mainContent: ReactNode;
   if (!settings.setupComplete) {
     mainContent = (
@@ -1115,22 +1123,15 @@ function AppContent() {
     mainContent = <LoadingScreen />;
   } else if (reloadError && gameCount === 0) {
     mainContent = (
-      <>
-        <ErrorScreen
-          error={reloadError}
-          onRetry={() => { void reloadLibraryRef.current(true); }}
-          onOpenSettings={openRecoverySettings}
-          onResetSetup={() => {
-            setReloadError("");
-            settings.reset();
-          }}
-        />
-        {showRecoverySettings && (
-          <Suspense fallback={null}>
-            <SettingsPage initialTab="steam" onClose={closeRecoverySettings} />
-          </Suspense>
-        )}
-      </>
+      <ErrorScreen
+        error={reloadError}
+        onRetry={() => { void reloadLibraryRef.current(true); }}
+        onOpenSettings={openRecoverySettings}
+        onResetSetup={() => {
+          setReloadError("");
+          settings.reset();
+        }}
+      />
     );
   } else {
     mainContent = (
@@ -1204,6 +1205,7 @@ function AppContent() {
   return (
     <>
       {mainContent}
+      {recoverySettingsDialog}
       {closeChoiceDialog}
     </>
   );

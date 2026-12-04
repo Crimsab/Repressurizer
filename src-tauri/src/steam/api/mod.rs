@@ -718,6 +718,47 @@ mod tests {
         assert_eq!(games[1].name, "");
         assert_eq!(games[1].playtime_forever, 0);
     }
+
+    #[tokio::test]
+    async fn fetch_library_requires_response_envelope_while_allowing_empty_games() {
+        let server = MockServer::start().await;
+
+        Mock::given(method("GET"))
+            .and(path("/IPlayerService/GetOwnedGames/v1/"))
+            .and(query_param("steamid", "76561198000000004"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let missing_envelope = fetch_library_from_base(
+            &test_client(),
+            &server.uri(),
+            "valid-key",
+            "76561198000000004",
+        )
+        .await
+        .expect_err("missing response envelope must fail");
+        assert!(missing_envelope.contains("Failed to parse Steam library response"));
+
+        Mock::given(method("GET"))
+            .and(path("/IPlayerService/GetOwnedGames/v1/"))
+            .and(query_param("steamid", "76561198000000005"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"response":{}}"#))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let empty_games = fetch_library_from_base(
+            &test_client(),
+            &server.uri(),
+            "valid-key",
+            "76561198000000005",
+        )
+        .await
+        .expect("empty response object should succeed with no games");
+        assert!(empty_games.is_empty());
+    }
 }
 
 // === Vanity URL resolver ===

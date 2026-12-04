@@ -3,17 +3,18 @@ use serde::Deserialize;
 use crate::http_policy::{client_for_scope, HttpProxyScope};
 
 use super::types::{OwnedGame, SteamAppListItem};
-use super::utils::{check_steam_web_api_response, request_error, steam_api_url};
+use super::utils::{
+    check_steam_web_api_body, check_steam_web_api_status, request_error, steam_api_url,
+};
 
 const STEAM_API_BASE_URL: &str = "https://api.steampowered.com";
 
 #[derive(Debug, Deserialize)]
 struct OwnedGamesResponse {
-    #[serde(default)]
     response: OwnedGamesInner,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Deserialize)]
 struct OwnedGamesInner {
     #[allow(dead_code)]
     game_count: Option<u64>,
@@ -75,12 +76,14 @@ pub(super) async fn fetch_library_from_base(
         .map_err(|error| request_error("HTTP request failed", error))?;
 
     let status = response.status();
+    check_steam_web_api_status(status, "Steam library request")?;
+
     let text = response
         .text()
         .await
         .map_err(|error| request_error("Failed to read Steam library response", error))?;
 
-    check_steam_web_api_response(status, &text, "Steam library request")?;
+    check_steam_web_api_body(&text, "Steam library request")?;
 
     let data: OwnedGamesResponse = serde_json::from_str(&text)
         .map_err(|error| format!("Failed to parse Steam library response: {error}"))?;
@@ -123,12 +126,14 @@ pub async fn fetch_steam_app_list(api_key: String) -> Result<Vec<SteamAppListIte
             .map_err(|error| request_error("Steam app list request failed", error))?;
 
         let status = response.status();
+        check_steam_web_api_status(status, "Steam app list request")?;
+
         let text = response
             .text()
             .await
             .map_err(|error| request_error("Failed to read Steam app list response", error))?;
 
-        check_steam_web_api_response(status, &text, "Steam app list request")?;
+        check_steam_web_api_body(&text, "Steam app list request")?;
 
         let page: SteamAppListResponse = serde_json::from_str(&text)
             .map_err(|e| format!("Failed to parse Steam app list: {}", e))?;

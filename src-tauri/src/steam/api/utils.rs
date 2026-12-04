@@ -12,11 +12,7 @@ pub(super) fn request_error(context: &str, error: reqwest::Error) -> String {
     format!("{context}: {}", error.without_url())
 }
 
-pub(super) fn check_steam_web_api_response(
-    status: StatusCode,
-    body: &str,
-    context: &str,
-) -> Result<(), String> {
+pub(super) fn check_steam_web_api_status(status: StatusCode, context: &str) -> Result<(), String> {
     if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
         return Err(format!(
             "{context} was rejected by the Steam Web API (HTTP {status}). Your Steam Web API key may be invalid or revoked — update it in Settings."
@@ -32,6 +28,10 @@ pub(super) fn check_steam_web_api_response(
             "{context} failed with HTTP {status} from the Steam Web API. Steam may be temporarily unavailable; try again shortly."
         ));
     }
+    Ok(())
+}
+
+pub(super) fn check_steam_web_api_body(body: &str, context: &str) -> Result<(), String> {
     if body.trim_start().starts_with('<') {
         return Err(format!(
             "{context} received HTML instead of JSON from the Steam Web API. Check your Steam Web API key, network connection, or proxy settings."
