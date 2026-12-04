@@ -26,6 +26,7 @@ jobs:
   preflight:
     name: Resolve and validate release tag
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       actions: read
       contents: read
@@ -96,34 +97,12 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          deadline=$((SECONDS + 1200))
-          while (( SECONDS < deadline )); do
-            runs=$(gh run list \
-              --repo "$REPOSITORY" \
-              --workflow ci.yml \
-              --commit "$RELEASE_SHA" \
-              --limit 20 \
-              --json status,conclusion)
-            if [[ $(jq '[.[] | select(.conclusion == "success")] | length' <<< "$runs") -gt 0 ]]; then
-              echo "Found a successful CI run for release commit $RELEASE_SHA"
-              exit 0
-            fi
-            run_count=$(jq 'length' <<< "$runs")
-            active_count=$(jq '[.[] | select(.status != "completed")] | length' <<< "$runs")
-            if [[ "$run_count" -gt 0 && "$active_count" -eq 0 ]]; then
-              jq -r '[.[].conclusion] | join(", ")' <<< "$runs" >&2
-              echo "All CI runs for release commit $RELEASE_SHA completed without success" >&2
-              exit 1
-            fi
-            echo "Waiting for CI to finish for release commit $RELEASE_SHA"
-            sleep 15
-          done
-          echo "Timed out waiting for successful CI on $RELEASE_SHA" >&2
-          exit 1
+          node scripts/verify-release-ci.mjs --repo "$REPOSITORY" --sha "$RELEASE_SHA" --timeout-seconds 1200
 
   linux:
     name: Linux AppImage, Debian package, and CLI
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     needs: preflight
 
     steps:
@@ -141,6 +120,14 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      - name: Restore Bun cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
         with:
@@ -152,6 +139,7 @@ jobs:
           workspaces: src-tauri
           shared-key: release-linux
           # Releases are dispatched from main, so main-scoped caches carry over to the next release.
+          cache-on-failure: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Linux build dependencies
@@ -166,9 +154,6 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
-
-      - name: Validate project
-        run: bun run check
 
       - name: Build Linux desktop bundles
         env:
@@ -207,6 +192,7 @@ jobs:
   macos:
     name: macOS universal DMG and updater
     runs-on: macos-15
+    timeout-minutes: 60
     needs: preflight
 
     steps:
@@ -234,9 +220,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-macos-release-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-macos-release-
+            ${{ runner.os }}-bun-
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -244,6 +230,7 @@ jobs:
           workspaces: src-tauri
           shared-key: macos-universal
           # Releases are dispatched from main, so main-scoped caches carry over to the next release.
+          cache-on-failure: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install dependencies
@@ -300,6 +287,7 @@ jobs:
   windows:
     name: Windows installer and portable
     runs-on: windows-2025-vs2026
+    timeout-minutes: 45
     needs: preflight
     env:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -325,8 +313,8 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      - name: Restore Bun cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Cache Bun
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -347,6 +335,7 @@ jobs:
           workspaces: src-tauri
           shared-key: release-windows
           # Releases are dispatched from main, so main-scoped caches carry over to the next release.
+          cache-on-failure: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install dependencies
@@ -354,9 +343,6 @@ jobs:
 
       - name: Generate changelog
         run: bun run changelog:write
-
-      - name: Typecheck
-        run: bun run check
 
       - name: Build Windows bundles
         env:
@@ -393,6 +379,7 @@ jobs:
     name: Publish release
     # Builds run in parallel; this job only assembles and publishes their artifacts.
     runs-on: windows-2025-vs2026
+    timeout-minutes: 30
     needs: [preflight, linux, macos, windows]
     env:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -417,6 +404,14 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+
+      - name: Restore Bun cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
