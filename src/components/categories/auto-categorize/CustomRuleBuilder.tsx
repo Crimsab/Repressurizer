@@ -16,11 +16,13 @@ import {
   type CustomNumericMetadataCondition,
   type CustomPlatformCondition,
   type CustomPlaytimeCondition,
+  type CustomProtonDbCondition,
   type CustomRuleConditionV1,
   type CustomRuleConnector,
   type CustomSpecialCondition,
   type CustomTitleCondition,
 } from "../../../lib/customAutoCategorize";
+import { PROTONDB_TIERS, protonDbTierLabel, type ProtonDbTier } from "../../../lib/protondb";
 import { hltbModeLabel, HLTB_TIME_MODES } from "../../../lib/hltb";
 import type { HltbTimeMode, SteamCollection } from "../../../lib/types";
 import { SelectMenu } from "../../ui/SelectMenu";
@@ -41,7 +43,8 @@ type AddConditionKind =
   | "metadataText"
   | "platform"
   | "metadataNumber"
-  | "diary";
+  | "diary"
+  | "protondb";
 type AddConditionMenuValue = AddConditionKind | "__add";
 
 const ADD_CONDITION_OPTIONS: Array<{ value: AddConditionKind; labelKey: TranslationKey; descKey: TranslationKey }> = [
@@ -54,6 +57,7 @@ const ADD_CONDITION_OPTIONS: Array<{ value: AddConditionKind; labelKey: Translat
   { value: "platform", labelKey: "auto.custom.kind.platform", descKey: "auto.custom.kind.platformDesc" },
   { value: "metadataNumber", labelKey: "auto.custom.kind.metadataNumber", descKey: "auto.custom.kind.metadataNumberDesc" },
   { value: "diary", labelKey: "auto.custom.kind.diary", descKey: "auto.custom.kind.diaryDesc" },
+  { value: "protondb", labelKey: "auto.custom.kind.protondb", descKey: "auto.custom.kind.protondbDesc" },
 ];
 
 const CONDITION_ISSUE_LABELS: Record<CustomConditionIssue, TranslationKey> = {
@@ -392,6 +396,9 @@ function ConditionRow({
       {condition.kind === "diary" && (
         <DiaryConditionEditor condition={condition} onChange={onChange} />
       )}
+      {condition.kind === "protondb" && (
+        <ProtonDbConditionEditor condition={condition} onChange={onChange} />
+      )}
 
       {issue && (
         <p role="alert" data-testid={`autocat-condition-issue-${condition.id}`} className="mt-2 flex items-start gap-1.5 text-xs text-repressurizer-danger">
@@ -705,6 +712,35 @@ function DiaryConditionEditor({ condition, onChange }: { condition: CustomDiaryC
   </div>;
 }
 
+function ProtonDbConditionEditor({
+  condition,
+  onChange,
+}: {
+  condition: CustomProtonDbCondition;
+  onChange: (condition: CustomRuleConditionV1) => void;
+}) {
+  const t = useT();
+  return (
+    <div className="grid max-w-[520px] gap-2 sm:grid-cols-2">
+      <SelectMenu<CustomProtonDbCondition["mode"]>
+        value={condition.mode}
+        options={[
+          { value: "atLeast", label: t("auto.custom.protondb.atLeast") },
+          { value: "exact", label: t("auto.custom.protondb.exact") },
+        ]}
+        onChange={(mode) => onChange({ ...condition, mode })}
+        size="sm"
+      />
+      <SelectMenu<ProtonDbTier>
+        value={condition.tier}
+        options={PROTONDB_TIERS.map((tier) => ({ value: tier, label: protonDbTierLabel(tier) }))}
+        onChange={(tier) => onChange({ ...condition, tier })}
+        size="sm"
+      />
+    </div>
+  );
+}
+
 function NumberInput({ label, value, onChange }: { label: string; value?: number; onChange: (value: number | undefined) => void }) {
   return (
     <label className="block">
@@ -738,6 +774,7 @@ function defaultCondition(kind: AddConditionKind): CustomRuleConditionV1 {
   }
   if (kind === "platform") return { ...baseCondition(), kind: "platform", mode: "any", values: ["windows"] };
   if (kind === "diary") return { ...baseCondition(), kind: "diary", field: "status", status: "finished", state: "require" };
+  if (kind === "protondb") return { ...baseCondition(), kind: "protondb", mode: "atLeast", tier: "gold" };
   return { ...baseCondition(), kind: "metadataNumber", field: "metacritic", min: 80 };
 }
 

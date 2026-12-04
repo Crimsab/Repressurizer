@@ -26,6 +26,7 @@ import { useReviewStore } from "../../../stores/reviewStore";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { useStatusStore } from "../../../stores/statusStore";
 import { useSteamRatingsStore } from "../../../stores/steamRatingsStore";
+import { useProtonDbStore } from "../../../stores/protonDbStore";
 
 interface RuleInspectorPanelProps {
   config: CustomAutoCatConfigV1;
@@ -42,6 +43,7 @@ const CONDITION_LABELS: Record<CustomRuleConditionV1["kind"], TranslationKey> = 
   platform: "auto.custom.kind.platform",
   metadataNumber: "auto.custom.kind.metadataNumber",
   diary: "auto.custom.kind.diary",
+  protondb: "auto.custom.kind.protondb",
 };
 
 const STATE_STYLES: Record<CustomRuleInspectorState, string> = {
@@ -63,6 +65,7 @@ export function RuleInspectorPanel({ config, collections }: RuleInspectorPanelPr
   const details = useGameStore((state) => state.details);
   const hltbData = useHltbStore((state) => state.data);
   const ratings = useSteamRatingsStore((state) => state.ratings);
+  const protonDb = useProtonDbStore((state) => state.summaries);
   const hltbTimeMode = useSettingsStore((state) => state.hltbTimeMode);
   const detailsCacheMaxAgeDays = useSettingsStore((state) => state.detailsCacheMaxAgeDays);
   const entries = useDiaryStore((state) => state.entries);
@@ -83,6 +86,7 @@ export function RuleInspectorPanel({ config, collections }: RuleInspectorPanelPr
     ratings,
     hltbTimeMode,
     detailsCacheMaxAgeDays,
+    protonDb,
     diary: {
       entries,
       statuses,
@@ -90,7 +94,7 @@ export function RuleInspectorPanel({ config, collections }: RuleInspectorPanelPr
       journal,
       pageAppIds: new Set(pages.filter((page) => page.scope === "selected").flatMap((page) => page.appIds)),
     },
-  }), [collections, config, details, detailsCacheMaxAgeDays, entries, games, hltbData, hltbTimeMode, journal, pages, ratings, reviews, statuses]);
+  }), [collections, config, details, detailsCacheMaxAgeDays, entries, games, hltbData, hltbTimeMode, journal, pages, protonDb, ratings, reviews, statuses]);
 
   const summary = useMemo(() => inspectCustomAutoCatRule(input), [input]);
   const stateByAppId = useMemo(() => {

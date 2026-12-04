@@ -215,6 +215,21 @@ export async function testSteamApiKey(
   return invoke<ApiKeyTestResult>("test_steam_api_key", { apiKey, steamId64 });
 }
 
+export interface ProtonDbSummary {
+  appId: number;
+  tier: "native" | "platinum" | "gold" | "silver" | "bronze" | "borked" | "pending";
+  bestReportedTier?: string | null;
+  trendingTier?: string | null;
+  confidence?: string | null;
+  score?: number | null;
+  total: number;
+  fetchedAt: number;
+}
+
+export async function fetchProtonDbSummary(appId: number): Promise<ProtonDbSummary> {
+  return invoke<ProtonDbSummary>("fetch_protondb_summary", { appId });
+}
+
 export interface SteamAppListItem {
   appid: number;
   name: string;

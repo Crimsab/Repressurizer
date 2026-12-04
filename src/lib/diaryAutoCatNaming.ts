@@ -180,6 +180,9 @@ function describeCondition(condition: CustomRuleConditionV1): string | null {
       }
       return condition.state === "exclude" ? "No pages" : "Paged";
     }
+    case "protondb": {
+      return `ProtonDB ${capitalizeFirst(condition.tier)}${condition.mode === "atLeast" ? "+" : ""}`;
+    }
     case "special": {
       if (condition.state === "exclude") return null;
       return capitalizeFirst(condition.field);

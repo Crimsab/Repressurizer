@@ -2,9 +2,10 @@ import { getHltbHours, isHltbTimeMode } from "./hltb";
 import { bestAvailableReleaseDate, storeReleaseDateNeedsRefresh } from "./releaseDates";
 import { extractReleaseYear, normalizeSearchText } from "./search";
 import { isSteamRatingFresh, scoreForRating, steamRatingIdsNeedingFetch } from "./steamRatings";
-import type { CategorizeResult, HltbData } from "./tauri";
+import type { CategorizeResult, HltbData, ProtonDbSummary } from "./tauri";
 import type { GameDetails, HltbTimeMode, OwnedGame, SteamCollection, SteamReviewSummary } from "./types";
 import { detailsCacheNeedsRefresh, isDetailsCacheCurrent } from "../stores/gameStore";
+import { matchesProtonDbFilter, normalizeProtonDbTier, protonDbTierLabel, type ProtonDbTier } from "./protondb";
 
 export type CustomMissingDataBehavior = "skipPreserve" | "exclude";
 
@@ -83,6 +84,12 @@ export interface CustomDiaryCondition extends CustomConditionBase {
   maxRating?: number;
 }
 
+export interface CustomProtonDbCondition extends CustomConditionBase {
+  kind: "protondb";
+  mode: "exact" | "atLeast";
+  tier: ProtonDbTier;
+}
+
 export interface DiaryAutoCatSnapshot {
   entries: Record<number, { decision?: string; markedBacklog?: boolean }>;
   statuses: Record<number, string>;
@@ -100,7 +107,8 @@ export type CustomRuleConditionV1 =
   | CustomMetadataTextCondition
   | CustomPlatformCondition
   | CustomNumericMetadataCondition
-  | CustomDiaryCondition;
+  | CustomDiaryCondition
+  | CustomProtonDbCondition;
 
 /** Logical connector used between two adjacent enabled conditions. */
 export type CustomRuleConnector = "and" | "or";
@@ -144,6 +152,7 @@ export interface EvaluateCustomAutoCatInput {
   hltbTimeMode: HltbTimeMode;
   detailsCacheMaxAgeDays?: number;
   diary?: DiaryAutoCatSnapshot;
+  protonDb?: Record<number, ProtonDbSummary>;
 }
 
 type MissingReason = "hltb" | "details" | "ratings" | "invalid";
@@ -605,6 +614,10 @@ function customConditionActualValue(
     if (condition.field === "hasPages") return diary?.pageAppIds.has(game.appid) ? "Yes" : "No";
     return diary?.entries[game.appid]?.decision ?? diary?.statuses[game.appid] ?? "backlog";
   }
+  if (condition.kind === "protondb") {
+    const summary = input.protonDb?.[game.appid];
+    return summary ? protonDbTierLabel(summary.tier) : "Missing ProtonDB";
+  }
   return "Not applicable";
 }
 
@@ -751,6 +764,14 @@ function normalizeCondition(raw: unknown): CustomRuleConditionV1 | null {
       maxRating: optionalNumber(source.maxRating),
     };
   }
+  if (source.kind === "protondb") {
+    return {
+      ...base,
+      kind: "protondb",
+      mode: source.mode === "exact" ? "exact" : "atLeast",
+      tier: normalizeProtonDbTier(source.tier) ?? "gold",
+    };
+  }
 
   return null;
 }
@@ -767,6 +788,13 @@ function evaluateCondition(
   if (condition.kind === "title") return evaluateTitleCondition(condition, game, input.details[game.appid], config);
   if (condition.kind === "playtime") return matchesRange(game.playtime_forever / 60, condition.minHours, condition.maxHoursExclusive) ? "match" : "noMatch";
   if (condition.kind === "diary") return evaluateDiaryCondition(condition, game, input.diary);
+  if (condition.kind === "protondb") {
+    const summary = input.protonDb?.[game.appid];
+    if (!summary) return missing(condition, config, "details");
+    return matchesProtonDbFilter(summary, { tier: condition.tier, atLeast: condition.mode === "atLeast" })
+      ? "match"
+      : "noMatch";
+  }
   if (condition.kind === "hltb") {
     const hours = getHltbHours(input.hltbData[game.appid], condition.mode || input.hltbTimeMode);
     if (hours == null) return missing(condition, config, "hltb");

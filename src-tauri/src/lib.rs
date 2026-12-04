@@ -1217,6 +1217,7 @@ pub fn run() {
             depressurizer_profile::import_depressurizer_profile,
             steam_api::fetch_library,
             steam_api::test_steam_api_key,
+            steam::protondb::fetch_protondb_summary,
             steam_api::fetch_steam_app_list,
             steam_api::fetch_game_details,
             steam_api::fetch_store_release_date,

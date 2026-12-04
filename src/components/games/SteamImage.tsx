@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useGameStore } from "../../stores/gameStore";
 import { useSettingsStore } from "../../stores/settingsStore";
+import { useCustomArtworkStore } from "../../stores/customArtworkStore";
 import {
   fetchGameDetails,
   getCapsuleImageUrl,
@@ -47,15 +48,20 @@ export function SteamImage({
   const details = useGameStore((s) => s.details[appId]);
   const setDetails = useGameStore((s) => s.setDetails);
   const storeCountryCode = useSettingsStore((s) => s.storeCountryCode);
+  const customArtwork = useCustomArtworkStore((s) => s.overrides[appId]);
   const [index, setIndex] = useState(0);
 
   const urls = useMemo(() => {
+    const custom =
+      kind === "capsule"
+        ? [customArtwork?.capsuleUrl, customArtwork?.headerUrl]
+        : [customArtwork?.headerUrl, customArtwork?.capsuleUrl];
     const preferred =
       kind === "capsule"
         ? [details?.capsule_image, details?.header_image]
         : [details?.header_image, details?.capsule_image];
-    return uniqueUrls([...preferred, ...guessedUrls(appId, kind)]);
-  }, [appId, details?.capsule_image, details?.header_image, kind]);
+    return uniqueUrls([...custom, ...preferred, ...guessedUrls(appId, kind)]);
+  }, [appId, customArtwork?.capsuleUrl, customArtwork?.headerUrl, details?.capsule_image, details?.header_image, kind]);
 
   useEffect(() => {
     setIndex(0);

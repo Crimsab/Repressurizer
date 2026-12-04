@@ -26,6 +26,8 @@ import { useDeckPackStore } from "../../stores/deckPackStore";
 import { useStoragePlannerStore } from "../../stores/storagePlannerStore";
 import { useGameStore } from "../../stores/gameStore";
 import { useHltbStore } from "../../stores/hltbStore";
+import { useProtonDbStore } from "../../stores/protonDbStore";
+import { protonDbBadgeClasses, protonDbTierLabel } from "../../lib/protondb";
 import { useCategoryStore } from "../../stores/categoryStore";
 import { useToastStore } from "../../stores/toastStore";
 import { useT, type TranslationKey } from "../../lib/i18n";
@@ -60,6 +62,8 @@ export function PackMyDeck({ onClose }: { onClose: () => void }) {
   const details = useGameStore((state) => state.details);
   const installedIds = useGameStore((state) => state.installedAppIds);
   const hltb = useHltbStore((state) => state.data);
+  const protonDb = useProtonDbStore((state) => state.summaries);
+  const fetchProtonDbBatch = useProtonDbStore((state) => state.fetchBatch);
   const [requiredId, setRequiredId] = useState("");
   const [excludedId, setExcludedId] = useState("");
   const [saveName, setSaveName] = useState("Travel pack");
@@ -365,7 +369,9 @@ export function PackMyDeck({ onClose }: { onClose: () => void }) {
                       </p>
                     )}
                     <div className="mt-4 space-y-2">
-                      {result.items.map((item) => (
+                      {result.items.map((item) => {
+                        const pdb = protonDb[item.appId];
+                        return (
                         <article
                           key={item.appId}
                           className="grid gap-2 rounded-xl border border-repressurizer-border-subtle p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
@@ -374,13 +380,20 @@ export function PackMyDeck({ onClose }: { onClose: () => void }) {
                             {item.priority}
                           </span>
                           <div className="min-w-0">
-                            <div className="flex flex-wrap gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <h3 className="truncate text-sm text-white">
                                 {item.name}
                               </h3>
                               <span className="text-xs text-repressurizer-text-muted">
                                 {format(item.sizeBytes ?? 0)}
                               </span>
+                              {pdb && pdb.tier !== "pending" && (
+                                <span
+                                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${protonDbBadgeClasses(pdb.tier)}`}
+                                >
+                                  ProtonDB {protonDbTierLabel(pdb.tier)}
+                                </span>
+                              )}
                             </div>
                             <ReasonIcons
                               reasons={item.reasons}
@@ -415,7 +428,8 @@ export function PackMyDeck({ onClose }: { onClose: () => void }) {
                             />
                           </div>
                         </article>
-                      ))}
+                        );
+                      })}
                     </div>
                   </>
                 ) : (
@@ -456,13 +470,27 @@ export function PackMyDeck({ onClose }: { onClose: () => void }) {
                   className="w-44"
                 />
               </div>
-              <button
-                onClick={createCollection}
-                disabled={!result?.items.length}
-                className="rounded-lg bg-repressurizer-accent px-3 py-2 text-xs font-medium text-white disabled:opacity-40"
-              >
-                {t("deck.collection")}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (result?.items.length) {
+                      void fetchProtonDbBatch(result.items.map((item) => item.appId));
+                    }
+                  }}
+                  disabled={!result?.items.length}
+                  className="rounded-lg border border-repressurizer-border px-3 py-2 text-xs text-repressurizer-text-muted transition-colors hover:text-white disabled:opacity-40"
+                >
+                  {t("deck.fetchProtonDb")}
+                </button>
+                <button
+                  onClick={createCollection}
+                  disabled={!result?.items.length}
+                  className="rounded-lg bg-repressurizer-accent px-3 py-2 text-xs font-medium text-white disabled:opacity-40"
+                >
+                  {t("deck.collection")}
+                </button>
+              </div>
             </footer>
           </>
         )}

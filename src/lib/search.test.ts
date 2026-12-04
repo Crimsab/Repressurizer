@@ -148,4 +148,16 @@ describe("search", () => {
     expect(match("status:playing diary:archived", { diaryStatuses: { 39140: "archived" } })).toBe(true);
     expect(match("diary:archived", { diaryStatuses: { 39140: "playing" } })).toBe(false);
   });
+
+  it("matches exact and minimum ProtonDB tier filters", () => {
+    const protonDb = {
+      39140: { appId: 39140, tier: "platinum" as const, total: 210, fetchedAt: 1000 },
+    };
+    expect(hasAdvancedFilters("protondb:gold+")).toBe(true);
+    expect(match("protondb:platinum", { protonDb })).toBe(true);
+    expect(match("protondb:gold+", { protonDb })).toBe(true);
+    expect(match("proton:gold", { protonDb })).toBe(false);
+    expect(match("protondb:native+", { protonDb })).toBe(false);
+    expect(match("protondb:gold+")).toBe(false);
+  });
 });

@@ -10,6 +10,8 @@ import { useHltbStore } from "../../stores/hltbStore";
 import { useAchievementsStore } from "../../stores/achievementsStore";
 import { useReviewStore } from "../../stores/reviewStore";
 import { useSteamRatingsStore } from "../../stores/steamRatingsStore";
+import { useProtonDbStore } from "../../stores/protonDbStore";
+import { protonDbBadgeClasses, protonDbTierLabel } from "../../lib/protondb";
 import { useFamilyStore } from "../../stores/familyStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { MAX_FAIL_RUNS, useFailedGamesStore } from "../../stores/failedGamesStore";
@@ -77,6 +79,7 @@ export function GameGrid() {
   const details = useGameStore((s) => s.details);
   const reviews = useReviewStore((s) => s.reviews);
   const steamRatings = useSteamRatingsStore((s) => s.ratings);
+  const protonDbSummaries = useProtonDbStore((s) => s.summaries);
   const familyApps = useFamilyStore((s) => s.apps);
   const hideCollectionOnlyGames = useSettingsStore((s) => s.hideCollectionOnlyGames);
   const currency = useSettingsStore((s) => s.currency);
@@ -189,6 +192,7 @@ export function GameGrid() {
           familyApps,
           duplicateAppIds,
           delistedAppIds,
+          protonDb: protonDbSummaries,
         })
       );
     }
@@ -373,7 +377,7 @@ export function GameGrid() {
     });
 
     return gameList;
-  }, [games, activeCategory, collections, familyApps, deferredQuery, sortBy, sortAsc, filters, activeAdvancedFilter, statuses, allGameTags, hltbData, hltbTimeMode, achievementSummaries, details, reviews, steamRatings, hideCollectionOnlyGames, currency, storeCountryCode, duplicateAppIds, delistedAppIds, installedLibraryReady, installedAppIdSet]);
+  }, [games, activeCategory, collections, familyApps, deferredQuery, sortBy, sortAsc, filters, activeAdvancedFilter, statuses, allGameTags, hltbData, hltbTimeMode, achievementSummaries, details, reviews, steamRatings, protonDbSummaries, hideCollectionOnlyGames, currency, storeCountryCode, duplicateAppIds, delistedAppIds, installedLibraryReady, installedAppIdSet]);
 
   const orderedIds = useMemo(() => filteredGames.map((g) => g.appid), [filteredGames]);
 
@@ -549,6 +553,7 @@ const GameListRow = memo(function GameListRow({
   const statusMeta = STATUS_META[status];
   const isFamilyShared = useFamilyStore((s) => s.isFamilyShared(game.appid));
   const rating = useSteamRatingsStore((s) => s.ratings[game.appid]);
+  const protonDb = useProtonDbStore((s) => s.summaries[game.appid]);
   const hltbTimeMode = useSettingsStore((s) => s.hltbTimeMode);
   const hltbHours = useHltbStore((s) => getHltbHours(s.data[game.appid], hltbTimeMode));
   const hasReviews = !!rating && rating.total_reviews > 0;
@@ -617,6 +622,14 @@ const GameListRow = memo(function GameListRow({
       {status !== "none" && (
         <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium ${statusMeta.color} ${statusMeta.bg}`}>
           {t(`status.${status}` as TranslationKey)}
+        </span>
+      )}
+      {protonDb && protonDb.tier !== "pending" && (
+        <span
+          title={`ProtonDB: ${protonDbTierLabel(protonDb.tier)}`}
+          className={`hidden shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-medium md:inline-block ${protonDbBadgeClasses(protonDb.tier)}`}
+        >
+          {protonDbTierLabel(protonDb.tier)}
         </span>
       )}
       {isFamilyShared && (

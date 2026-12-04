@@ -1,9 +1,10 @@
 import type { OwnedGame, GameDetails, AchievementSummary, HltbTimeMode } from "./types";
 import type { GameStatus } from "../stores/statusStore";
 import type { GameReview } from "../stores/reviewStore";
-import type { FamilyLibraryApp, HltbData } from "./tauri";
+import type { FamilyLibraryApp, HltbData, ProtonDbSummary } from "./tauri";
 import { getHltbHours } from "./hltb";
 import { bestAvailableReleaseDate } from "./releaseDates";
+import { matchesProtonDbFilter, normalizeProtonDbTier, type ProtonDbTier } from "./protondb";
 
 type PlatformKey = "windows" | "mac" | "linux";
 
@@ -40,6 +41,7 @@ export interface SearchFilter {
   duplicate?: boolean;
   missingDetails?: boolean;
   delisted?: boolean;
+  protonDb?: { tier: ProtonDbTier; atLeast: boolean };
   /** Diary/Kanban placement, independent from the Steam play status. */
   diaryStatus?: "backlog" | "playing" | "finished" | "abandoned" | "archived";
 }
@@ -51,6 +53,7 @@ export interface MatchContext {
   familyApps?: Record<number, FamilyLibraryApp>;
   duplicateAppIds?: Set<number>;
   delistedAppIds?: Set<number>;
+  protonDb?: Record<number, ProtonDbSummary>;
   /** appId -> derived Diary placement (Kanban status). */
   diaryStatuses?: Record<number, SearchFilter["diaryStatus"]>;
 }
@@ -313,6 +316,16 @@ export function parseSearchQuery(query: string): SearchFilter {
       case "delisted":
         filter.delisted = parseBoolean(value) ?? true;
         break;
+      case "protondb":
+      case "proton": {
+        const trimmed = value.trim().toLowerCase();
+        const atLeast = trimmed.endsWith("+");
+        const tier = normalizeProtonDbTier(atLeast ? trimmed.slice(0, -1) : trimmed);
+        if (tier) {
+          filter.protonDb = { tier, atLeast };
+        }
+        break;
+      }
       default:
         textParts.push(token);
     }
@@ -446,10 +459,14 @@ export function matchesFilter(
     if (isDelisted !== filter.delisted) return false;
   }
 
+  if (filter.protonDb) {
+    if (!matchesProtonDbFilter(context.protonDb?.[game.appid], filter.protonDb)) return false;
+  }
+
   return true;
 }
 
 /** Check if a query string contains any advanced filters */
 export function hasAdvancedFilters(query: string): boolean {
-  return /(^|\s)\/.+\/[dgimsuvy]*($|\s)|\b(appid|app|id|genre|cat|category|status|diary|diarystatus|diary-status|hours|playtime|hltb|hltbmain|tag|dev|developer|pub|publisher|year|released|release|date|rating|myrating|meta|metacritic|ach|achievement|achievements|platform|family|duplicate|duplicates|dupe|missing|metadata|delisted):/i.test(query);
+  return /(^|\s)\/.+\/[dgimsuvy]*($|\s)|\b(appid|app|id|genre|cat|category|status|diary|diarystatus|diary-status|hours|playtime|hltb|hltbmain|tag|dev|developer|pub|publisher|year|released|release|date|rating|myrating|meta|metacritic|ach|achievement|achievements|platform|family|duplicate|duplicates|dupe|missing|metadata|delisted|protondb|proton):/i.test(query);
 }
