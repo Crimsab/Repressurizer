@@ -20,6 +20,7 @@ jobs:
   workflow-lint:
     name: Workflow lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout
@@ -45,6 +46,7 @@ jobs:
   web-check:
     name: Web checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout
@@ -87,6 +89,7 @@ jobs:
   rust-app-check:
     name: Rust app check
     runs-on: ubuntu-latest
+    timeout-minutes: 35
 
     steps:
       - name: Checkout
@@ -99,7 +102,7 @@ jobs:
       - name: Install Tauri Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get install --yes --no-install-recommends \
             libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
@@ -116,6 +119,7 @@ jobs:
         with:
           workspaces: src-tauri
           # Compiled dependencies are reused by check, clippy, tests and the desktop build.
+          cache-on-failure: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Rust formatting
@@ -138,6 +142,15 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      - name: Restore Bun cache
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
       - name: Install frontend dependencies
         if: ${{ github.event_name != 'pull_request' }}
         run: bun install --frozen-lockfile
@@ -150,6 +163,7 @@ jobs:
     name: Windows app check
     # Windows-only code (WebView2, SAM bridge) is otherwise first compiled by the release job.
     runs-on: windows-2025-vs2026
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -169,6 +183,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
+          cache-on-failure: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Rust lint on Windows
@@ -179,6 +194,7 @@ jobs:
   rust-integration-check:
     name: Rust integration crate
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -197,6 +213,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: packages/rust
+          cache-on-failure: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Rust integration crate check
@@ -213,6 +230,7 @@ jobs:
     # Pull requests lint and test the macOS code; the signed universal bundle is built on main,
     # where the release gate requires a green CI run before anything is published.
     runs-on: macos-15
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
@@ -233,13 +251,13 @@ jobs:
           toolchain: 1.94.0
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-      - name: Restore Bun cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Cache Bun
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-macos-bundle-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-macos-bundle-
+            ${{ runner.os }}-bun-
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -247,6 +265,7 @@ jobs:
           workspaces: src-tauri
           # Shared with the release macOS job, which builds the same universal bundle.
           shared-key: macos-universal
+          cache-on-failure: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install dependencies
@@ -262,11 +281,8 @@ jobs:
           TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
         run: cargo test --manifest-path src-tauri/Cargo.toml steam
 
-      - name: Prepare universal MCP sidecar
-        if: ${{ github.event_name != 'pull_request' }}
-        run: bun scripts/prepare-macos-mcp.ts
-
       - name: Build ad-hoc signed universal bundles
+        # tauri.macos-ci.conf.json runs prepare-macos-mcp.ts via beforeBuildCommand.
         if: ${{ github.event_name != 'pull_request' }}
         run: bun run build:macos:ci
 
@@ -292,6 +308,7 @@ jobs:
   browser-smoke:
     name: Browser smoke tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -316,6 +333,12 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
 
       - name: Install Playwright Chromium
         run: bunx playwright install --with-deps chromium
