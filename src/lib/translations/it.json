@@ -2597,5 +2597,8 @@
   "settings.apiKey.testFailed": "Test della chiave API fallito: {error}",
   "settings.accountSwitch.action": "Cambia account",
   "settings.accountSwitch.current": "Attuale",
-  "settings.accountSwitch.none": "Nessun account Steam locale rilevato."
+  "settings.accountSwitch.none": "Nessun account Steam locale rilevato.",
+  "settings.accountSwitch.unsaved": "Hai modifiche non salvate alle collezioni. Salvale o scartale prima di passare a {name}.",
+  "settings.accountSwitch.saveAndSwitch": "Salva e cambia",
+  "settings.accountSwitch.discardAndSwitch": "Scarta e cambia"
 }

@@ -2597,5 +2597,8 @@
   "settings.apiKey.testFailed": "Error al probar la clave API: {error}",
   "settings.accountSwitch.action": "Cambiar cuenta",
   "settings.accountSwitch.current": "Actual",
-  "settings.accountSwitch.none": "No se detectaron cuentas locales de Steam."
+  "settings.accountSwitch.none": "No se detectaron cuentas locales de Steam.",
+  "settings.accountSwitch.unsaved": "Tienes cambios sin guardar en las colecciones. Guárdalos o descártalos antes de cambiar a {name}.",
+  "settings.accountSwitch.saveAndSwitch": "Guardar y cambiar",
+  "settings.accountSwitch.discardAndSwitch": "Descartar y cambiar"
 }

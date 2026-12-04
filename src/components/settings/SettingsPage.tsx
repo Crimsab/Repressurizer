@@ -37,6 +37,7 @@ import {
   SlidersHorizontal,
 } from "@phosphor-icons/react";
 import { useT } from "../../lib/i18n";
+import { runtimeGeneration } from "../../lib/runtimeGeneration";
 import { DialogOverlay } from "../ui/DialogOverlay";
 import { ResizableDialogPanel } from "../ui/ResizableDialogPanel";
 import { automationPublishStatusPatch, publishAutomationSnapshot } from "../../lib/automationPublish";
@@ -219,20 +220,29 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
       setMessage(t("settings.apiKey.testMissing"));
       return;
     }
+    const targetSteamId64 = settings.steamId64;
+    const generation = runtimeGeneration();
     setTestingApiKey(true);
     setMessage("");
     try {
-      const result = await testSteamApiKey(trimmed, settings.steamId64);
-      if (result.persona_name && !settings.steamPersonaName) {
-        settings.setSettings({ steamPersonaName: result.persona_name });
+      const result = await testSteamApiKey(trimmed, targetSteamId64);
+      const currentSettings = useSettingsStore.getState();
+      if (generation !== runtimeGeneration() || currentSettings.steamId64 !== targetSteamId64) {
+        return;
       }
-      const name = result.persona_name || settings.steamPersonaName || settings.steamId64;
+      if (result.persona_name && !currentSettings.steamPersonaName) {
+        currentSettings.setSettings({ steamPersonaName: result.persona_name });
+      }
+      const name = result.persona_name || currentSettings.steamPersonaName || targetSteamId64;
       if (result.library_likely_private) {
         setMessage(t("settings.apiKey.testPrivate", { name }), 8000);
       } else {
         setMessage(t("settings.apiKey.testValid", { name, count: result.game_count }), 6000);
       }
     } catch (e) {
+      if (generation !== runtimeGeneration() || useSettingsStore.getState().steamId64 !== targetSteamId64) {
+        return;
+      }
       setMessage(t("settings.apiKey.testFailed", { error: String(e) }), 8000);
     } finally {
       setTestingApiKey(false);

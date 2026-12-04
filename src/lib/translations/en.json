@@ -2597,5 +2597,8 @@
   "settings.apiKey.testFailed": "API key test failed: {error}",
   "settings.accountSwitch.action": "Switch account",
   "settings.accountSwitch.current": "Current",
-  "settings.accountSwitch.none": "No local Steam accounts detected."
+  "settings.accountSwitch.none": "No local Steam accounts detected.",
+  "settings.accountSwitch.unsaved": "You have unsaved collection changes. Save or discard them before switching to {name}.",
+  "settings.accountSwitch.saveAndSwitch": "Save & switch",
+  "settings.accountSwitch.discardAndSwitch": "Discard & switch"
 }

@@ -36,10 +36,19 @@ export function parseSha256Sums(contents: string): Map<string, string> {
   return checksums;
 }
 
+export function normalizeVersion(rawVersion: string): string {
+  const version = rawVersion.trim().replace(/^v/, "");
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
+    throw new Error(`Invalid semantic version: ${rawVersion}`);
+  }
+  return version;
+}
+
 export function extractReleaseChecksums(
-  version: string,
+  rawVersion: string,
   sha256SumsContent: string,
 ): { windowsMsiSha256: string; macosDmgSha256: string } {
+  const version = normalizeVersion(rawVersion);
   const sums = parseSha256Sums(sha256SumsContent);
   const msiName = `Repressurizer_${version}_x64_en-US.msi`;
   const dmgName = `Repressurizer_${version}_universal.dmg`;
@@ -63,10 +72,7 @@ function assertSha256(label: string, value: string): string {
 }
 
 export function generatePackageManifests(input: PackageManifestInput): GeneratedPackageManifests {
-  const version = input.version.trim().replace(/^v/, "");
-  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
-    throw new Error(`Invalid semantic version: ${input.version}`);
-  }
+  const version = normalizeVersion(input.version);
   const repository = (input.repository ?? DEFAULT_REPOSITORY).trim();
   const msiSha = assertSha256("Windows MSI", input.windowsMsiSha256);
   const dmgSha = assertSha256("macOS DMG", input.macosDmgSha256);
@@ -216,16 +222,17 @@ if (import.meta.main) {
     );
     process.exit(1);
   }
+  const version = normalizeVersion(args.version);
   const shaContents = readFileSync(resolve(args.checksumsPath), "utf8");
-  const { windowsMsiSha256, macosDmgSha256 } = extractReleaseChecksums(args.version, shaContents);
+  const { windowsMsiSha256, macosDmgSha256 } = extractReleaseChecksums(version, shaContents);
   const manifests = generatePackageManifests({
-    version: args.version,
+    version,
     repository: args.repository,
     windowsMsiSha256,
     macosDmgSha256,
     releaseDate: args.releaseDate,
   });
   const targetDir = resolve(args.outDir);
-  writePackageManifests(targetDir, args.version.replace(/^v/, ""), manifests);
-  console.log(`Generated WinGet and Homebrew Cask manifests for v${args.version.replace(/^v/, "")} in ${targetDir}`);
+  writePackageManifests(targetDir, version, manifests);
+  console.log(`Generated WinGet and Homebrew Cask manifests for v${version} in ${targetDir}`);
 }

@@ -21,6 +21,10 @@ describe("generate-package-manifests", () => {
       windowsMsiSha256: MSI_SHA,
       macosDmgSha256: DMG_SHA,
     });
+    expect(extractReleaseChecksums("v0.8.10", raw)).toEqual({
+      windowsMsiSha256: MSI_SHA,
+      macosDmgSha256: DMG_SHA,
+    });
   });
 
   it("generates valid WinGet YAML manifests and Homebrew Cask definition", () => {

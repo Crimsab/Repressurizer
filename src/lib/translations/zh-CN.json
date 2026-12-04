@@ -2597,5 +2597,8 @@
   "settings.apiKey.testFailed": "API 密钥测试失败：{error}",
   "settings.accountSwitch.action": "切换账号",
   "settings.accountSwitch.current": "当前",
-  "settings.accountSwitch.none": "未检测到本地 Steam 账号。"
+  "settings.accountSwitch.none": "未检测到本地 Steam 账号。",
+  "settings.accountSwitch.unsaved": "您有未保存的合集更改。切换到 {name} 之前请先保存或放弃。",
+  "settings.accountSwitch.saveAndSwitch": "保存并切换",
+  "settings.accountSwitch.discardAndSwitch": "放弃并切换"
 }

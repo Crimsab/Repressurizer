@@ -2597,5 +2597,8 @@
   "settings.apiKey.testFailed": "API-Schlüssel-Test fehlgeschlagen: {error}",
   "settings.accountSwitch.action": "Konto wechseln",
   "settings.accountSwitch.current": "Aktuell",
-  "settings.accountSwitch.none": "Keine lokalen Steam-Konten erkannt."
+  "settings.accountSwitch.none": "Keine lokalen Steam-Konten erkannt.",
+  "settings.accountSwitch.unsaved": "Du hast ungespeicherte Sammlungsänderungen. Speichere oder verwirf sie, bevor du zu {name} wechselst.",
+  "settings.accountSwitch.saveAndSwitch": "Speichern & wechseln",
+  "settings.accountSwitch.discardAndSwitch": "Verwerfen & wechseln"
 }

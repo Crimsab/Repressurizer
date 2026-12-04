@@ -357,6 +357,8 @@ function AppContent() {
   const reloadLibraryRef = useRef<(notify?: boolean, startupBackup?: boolean) => Promise<void>>(async () => {});
   const publishAutomationRef = useRef<(notify?: boolean, force?: boolean) => Promise<void>>(async () => {});
   const libraryRefreshRunningRef = useRef(false);
+  const pendingReloadAfterBusyRef = useRef(false);
+  const libraryLoadSeqRef = useRef(0);
   const criticalCacheRef = useRef<{ generation: number; ready: Promise<void> } | null>(null);
   const ensureCriticalCaches = () => {
     const generation = runtimeGeneration();
@@ -684,15 +686,20 @@ function AppContent() {
 
   const reloadLibraryFromStores = async (notify = false, startupBackup = false) => {
     const currentSettings = useSettingsStore.getState();
-    if (!currentSettings.setupComplete || libraryRefreshRunningRef.current) return;
+    if (!currentSettings.setupComplete) return;
+    if (libraryRefreshRunningRef.current) {
+      pendingReloadAfterBusyRef.current = true;
+      return;
+    }
 
     const operation = captureCollectionOperation();
+    const loadSeq = ++libraryLoadSeqRef.current;
     libraryRefreshRunningRef.current = true;
     setReloading(true);
     setReloadError("");
     try {
       await ensureCriticalCaches();
-      if (!isCurrentProfile(operation)) return;
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
       if (!useLibraryInboxStore.getState().hydrated) {
         await useLibraryInboxStore.getState().hydrate();
       }
@@ -705,7 +712,7 @@ function AppContent() {
         useAppNameOverrideStore.getState().hydrate(),
         useAppIdImportStore.getState().hydrate(),
       ]);
-      if (!isCurrentProfile(operation)) return;
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
       if (games.length > 0 && currentSettings.steamId64) {
         void saveOwnedGamesCache(currentSettings.steamId64, games);
       }
@@ -801,6 +808,10 @@ function AppContent() {
     } finally {
       libraryRefreshRunningRef.current = false;
       setReloading(false);
+      if (pendingReloadAfterBusyRef.current) {
+        pendingReloadAfterBusyRef.current = false;
+        void reloadLibraryRef.current(false, false);
+      }
     }
   };
 
@@ -1123,9 +1134,12 @@ function AppContent() {
   const handleContinueOffline = async () => {
     if (enteringOffline) return;
     const currentSettings = useSettingsStore.getState();
+    const operation = captureCollectionOperation();
+    const loadSeq = ++libraryLoadSeqRef.current;
     setEnteringOffline(true);
     try {
       await ensureCriticalCaches();
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
       const [cached, collections, installedAppIds] = await Promise.all([
         loadOwnedGamesCache(currentSettings.steamId64),
         loadCollections(currentSettings.steamPath, currentSettings.steamId3).catch(() => []),
@@ -1134,6 +1148,7 @@ function AppContent() {
         useAppNameOverrideStore.getState().hydrate(),
         useAppIdImportStore.getState().hydrate(),
       ]);
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
       const cachedDetails = useGameStore.getState().details;
       const appIndex = useSteamAppIndexStore.getState().data;
       const resolveName = useAppNameOverrideStore.getState().resolveName;
@@ -1143,6 +1158,7 @@ function AppContent() {
           currentSettings.steamPath,
           currentSettings.steamId3,
         ).catch(() => []);
+        if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
         baseGames = localLicenses.map((entry) => ({
           appid: entry.appid,
           name: resolveName(entry.appid) ?? cachedDetails[entry.appid]?.name ?? appIndex.apps[entry.appid] ?? `App ${entry.appid}`,
@@ -1159,6 +1175,7 @@ function AppContent() {
         appIndex,
         resolveName,
       );
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
       if (mergedGames.length === 0) {
         toast.getState().error(t("app.error.offlineEmpty"));
         return;
@@ -1168,6 +1185,7 @@ function AppContent() {
       setCollections(collections);
       toast.getState().info(t("app.offline.loaded", { count: mergedGames.length }));
     } catch (e) {
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
       toast.getState().error(`Failed to open offline library: ${e}`);
     } finally {
       setEnteringOffline(false);

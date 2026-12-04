@@ -2597,5 +2597,8 @@
   "settings.apiKey.testFailed": "API anahtarı testi başarısız: {error}",
   "settings.accountSwitch.action": "Hesap değiştir",
   "settings.accountSwitch.current": "Geçerli",
-  "settings.accountSwitch.none": "Yerel Steam hesabı algılanmadı."
+  "settings.accountSwitch.none": "Yerel Steam hesabı algılanmadı.",
+  "settings.accountSwitch.unsaved": "Kaydedilmemiş koleksiyon değişiklikleriniz var. {name} hesabına geçmeden önce bunları kaydedin veya yoksayın.",
+  "settings.accountSwitch.saveAndSwitch": "Kaydet ve geç",
+  "settings.accountSwitch.discardAndSwitch": "Yoksay ve geç"
 }

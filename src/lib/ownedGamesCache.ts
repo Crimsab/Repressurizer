@@ -1,9 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-import { enqueuePersistence } from "./persistenceQueue";
+import { enqueuePersistence, flushPersistence } from "./persistenceQueue";
 import type { OwnedGame } from "./types";
 
 const OWNED_GAMES_CACHE_KEY = "owned_games_cache.json";
 const MAX_CACHED_ACCOUNTS = 10;
+let saveChain: Promise<void> = Promise.resolve();
 
 export interface CachedOwnedLibrary {
   fetchedAt: number;
@@ -69,23 +70,30 @@ export async function saveOwnedGamesCache(
 ): Promise<void> {
   const key = steamId64.trim();
   if (!key || games.length === 0) return;
-  try {
-    const raw = await invoke<string | null>("load_app_data", { key: OWNED_GAMES_CACHE_KEY });
-    const map = parseCacheMap(raw);
-    map[key] = { fetchedAt, games };
 
-    const entries = Object.entries(map)
-      .sort((a, b) => b[1].fetchedAt - a[1].fetchedAt)
-      .slice(0, MAX_CACHED_ACCOUNTS);
-    const trimmed: OwnedGamesCacheMap = Object.fromEntries(entries);
-    const serialized = JSON.stringify(trimmed);
-    await enqueuePersistence(
-      OWNED_GAMES_CACHE_KEY,
-      () => serialized,
-      (data) => invoke("save_app_data", { key: OWNED_GAMES_CACHE_KEY, data }),
-      150,
-    );
-  } catch {
-    // Cache writes must never disrupt library refreshes.
-  }
+  const task = saveChain.then(async () => {
+    try {
+      await flushPersistence(OWNED_GAMES_CACHE_KEY);
+      const raw = await invoke<string | null>("load_app_data", { key: OWNED_GAMES_CACHE_KEY });
+      const map = parseCacheMap(raw);
+      map[key] = { fetchedAt, games };
+
+      const entries = Object.entries(map)
+        .sort((a, b) => b[1].fetchedAt - a[1].fetchedAt)
+        .slice(0, MAX_CACHED_ACCOUNTS);
+      const trimmed: OwnedGamesCacheMap = Object.fromEntries(entries);
+      const serialized = JSON.stringify(trimmed);
+      await enqueuePersistence(
+        OWNED_GAMES_CACHE_KEY,
+        () => serialized,
+        (data) => invoke("save_app_data", { key: OWNED_GAMES_CACHE_KEY, data }),
+        150,
+      );
+      await flushPersistence(OWNED_GAMES_CACHE_KEY);
+    } catch {
+      // Cache writes must never disrupt library refreshes.
+    }
+  });
+  saveChain = task.catch(() => {});
+  return task;
 }

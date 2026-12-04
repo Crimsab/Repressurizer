@@ -53,16 +53,16 @@ the affected keys per locale.
 Run `bun run i18n:status` to print the current table, or `bun run i18n:status:write` to refresh this generated block.
 
 <!-- localization-status:start -->
-Canonical locale: `en`. Total canonical keys: 2599.
+Canonical locale: `en`. Total canonical keys: 2602.
 
 | Locale | Key coverage | Translated coverage | English fallback | Missing | Extra | Placeholder issues |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `en` | 100.0% | 100.0% | 0 | 0 | 0 | 0 |
-| `de` | 100.0% | 60.6% | 1023 | 0 | 0 | 0 |
+| `de` | 100.0% | 60.7% | 1023 | 0 | 0 | 0 |
 | `es` | 100.0% | 61.8% | 994 | 0 | 0 | 0 |
-| `fr` | 100.0% | 60.3% | 1031 | 0 | 0 | 0 |
+| `fr` | 100.0% | 60.4% | 1031 | 0 | 0 | 0 |
 | `it` | 100.0% | 96.7% | 85 | 0 | 0 | 0 |
-| `pl` | 100.0% | 61.5% | 1000 | 0 | 0 | 0 |
+| `pl` | 100.0% | 61.6% | 1000 | 0 | 0 | 0 |
 | `tr` | 100.0% | 62.0% | 988 | 0 | 0 | 0 |
 | `zh-CN` | 100.0% | 62.5% | 975 | 0 | 0 | 0 |
 <!-- localization-status:end -->

@@ -2597,5 +2597,8 @@
   "settings.apiKey.testFailed": "Échec du test de la clé API : {error}",
   "settings.accountSwitch.action": "Changer de compte",
   "settings.accountSwitch.current": "Actuel",
-  "settings.accountSwitch.none": "Aucun compte Steam local détecté."
+  "settings.accountSwitch.none": "Aucun compte Steam local détecté.",
+  "settings.accountSwitch.unsaved": "Vous avez des modifications de collections non enregistrées. Enregistrez-les ou ignorez-les avant de passer à {name}.",
+  "settings.accountSwitch.saveAndSwitch": "Enregistrer et changer",
+  "settings.accountSwitch.discardAndSwitch": "Ignorer et changer"
 }

@@ -2597,5 +2597,8 @@
   "settings.apiKey.testFailed": "Test klucza API nie powiódł się: {error}",
   "settings.accountSwitch.action": "Zmień konto",
   "settings.accountSwitch.current": "Bieżące",
-  "settings.accountSwitch.none": "Nie wykryto lokalnych kont Steam."
+  "settings.accountSwitch.none": "Nie wykryto lokalnych kont Steam.",
+  "settings.accountSwitch.unsaved": "Masz niezapisane zmiany w kolekcjach. Zapisz je lub odrzuć przed przełączeniem na {name}.",
+  "settings.accountSwitch.saveAndSwitch": "Zapisz i przełącz",
+  "settings.accountSwitch.discardAndSwitch": "Odrzuć i przełącz"
 }

@@ -56,7 +56,12 @@ pub(super) async fn test_steam_api_key_from_base(
     api_key: &str,
     steam_id64: &str,
 ) -> Result<ApiKeyTestResult, String> {
-    let games = fetch_library_from_base(client, base_url, api_key, steam_id64).await?;
+    let raw_games = fetch_raw_library_from_base(client, base_url, api_key, steam_id64).await?;
+    let library_likely_private = raw_games.is_empty();
+    let game_count = raw_games
+        .into_iter()
+        .filter(|game| !is_transient_library_app(game))
+        .count();
     let persona_name = fetch_player_summary_from_base(client, base_url, api_key, steam_id64)
         .await
         .ok()
@@ -65,12 +70,25 @@ pub(super) async fn test_steam_api_key_from_base(
 
     Ok(ApiKeyTestResult {
         persona_name,
-        game_count: games.len(),
-        library_likely_private: games.is_empty(),
+        game_count,
+        library_likely_private,
     })
 }
 
 pub(super) async fn fetch_library_from_base(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: &str,
+    steam_id64: &str,
+) -> Result<Vec<OwnedGame>, String> {
+    let raw_games = fetch_raw_library_from_base(client, base_url, api_key, steam_id64).await?;
+    Ok(raw_games
+        .into_iter()
+        .filter(|game| !is_transient_library_app(game))
+        .collect())
+}
+
+async fn fetch_raw_library_from_base(
     client: &reqwest::Client,
     base_url: &str,
     api_key: &str,
@@ -117,13 +135,7 @@ pub(super) async fn fetch_library_from_base(
     let data: OwnedGamesResponse = serde_json::from_str(&text)
         .map_err(|error| format!("Failed to parse Steam library response: {error}"))?;
 
-    Ok(data
-        .response
-        .games
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|game| !is_transient_library_app(game))
-        .collect())
+    Ok(data.response.games.unwrap_or_default())
 }
 
 pub async fn fetch_steam_app_list(api_key: String) -> Result<Vec<SteamAppListItem>, String> {

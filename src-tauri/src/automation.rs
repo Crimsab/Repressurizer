@@ -236,7 +236,10 @@ fn next_publish_delay(settings: &AutomationSettings, now: OffsetDateTime) -> Opt
         return Some(Duration::ZERO);
     };
     let hours = settings.automation_publish_interval_hours.clamp(1, 8_760) as i64;
-    let remaining = (base + TimeDuration::hours(hours)) - now;
+    let remaining = match base.checked_add(TimeDuration::hours(hours)) {
+        Some(deadline) => deadline - now,
+        None => base - now,
+    };
     if remaining.is_positive() {
         remaining.try_into().ok().or(Some(Duration::ZERO))
     } else {

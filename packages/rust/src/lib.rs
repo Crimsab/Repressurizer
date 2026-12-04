@@ -837,7 +837,8 @@ fn push_issue(
 }
 
 fn is_rfc3339(value: &str) -> bool {
-    OffsetDateTime::parse(value, &Rfc3339).is_ok()
+    matches!(value.as_bytes().get(10), Some(b'T' | b't' | b' '))
+        && OffsetDateTime::parse(value, &Rfc3339).is_ok()
 }
 
 fn check_optional_non_negative(
