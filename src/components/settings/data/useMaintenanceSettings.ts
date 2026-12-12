@@ -237,15 +237,12 @@ export function useMaintenanceSettings(
       }
       if (merge.details.length > 0) {
         useGameStore.getState().setBulkDetails(merge.details);
-        for (const detail of merge.details) {
-          useFailedGamesStore.getState().resetFailure(detail.app_id);
-        }
+        useFailedGamesStore.getState().resetFailure(merge.details.map((detail) => detail.app_id));
       }
-      if (Object.keys(merge.hltb).length > 0) {
+      const hltbIds = Object.keys(merge.hltb).map(Number);
+      if (hltbIds.length > 0) {
         useHltbStore.getState().setBulkData(merge.hltb);
-        for (const appId of Object.keys(merge.hltb)) {
-          useHltbIgnoredStore.getState().resetGame(Number(appId));
-        }
+        useHltbIgnoredStore.getState().resetGame(hltbIds);
       }
       if (merge.steamReviews.length > 0) {
         useSteamRatingsStore.getState().setBulkRatings(merge.steamReviews);

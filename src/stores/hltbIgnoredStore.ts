@@ -68,7 +68,7 @@ export { HLTB_MAX_FAILS };
 interface HltbIgnoredState {
   fails: Record<number, number>;
   recordNotFound: (appId: number) => void;
-  resetGame: (appId: number) => void;
+  resetGame: (appIds: number | readonly number[]) => void;
   resetAll: () => void;
   isIgnored: (appId: number) => boolean;
   ignoredIds: () => number[];
@@ -86,10 +86,10 @@ export const useHltbIgnoredStore = create<HltbIgnoredState>((set, get) => ({
       return { fails: next };
     }),
 
-  resetGame: (appId) =>
+  resetGame: (appIds) =>
     set((state) => {
       const next = { ...state.fails };
-      delete next[appId];
+      for (const id of typeof appIds === "number" ? [appIds] : appIds) delete next[id];
       saveIgnored(next);
       return { fails: next };
     }),

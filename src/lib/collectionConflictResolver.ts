@@ -80,7 +80,7 @@ function setMembership(collection: SteamCollection, field: "added" | "removed", 
 }
 
 function mergeExistingCollection(base: SteamCollection, steam: SteamCollection, proposed: SteamCollection, collectionIdentity: string, conflicts: CollectionConflict[]): SteamCollection {
-  const result = { ...structuredClone(base) } as SteamCollection & Record<string, unknown>;
+  const result = { ...base } as SteamCollection & Record<string, unknown>;
   const steamRecord = steam as SteamCollection & Record<string, unknown>;
   const proposedRecord = proposed as SteamCollection & Record<string, unknown>;
   const baseRecord = base as SteamCollection & Record<string, unknown>;
@@ -98,19 +98,14 @@ function mergeExistingCollection(base: SteamCollection, steam: SteamCollection, 
   result.timestamp = Math.max(base.timestamp ?? 0, steam.timestamp ?? 0, proposed.timestamp ?? 0);
 
   for (const field of ["added", "removed"] as const) {
-    const ids = new Set([...base[field], ...steam[field], ...proposed[field]]);
-    let merged = { ...result } as SteamCollection;
-    for (const appId of ids) {
-      const baseValue = base[field].includes(appId);
-      const steamValue = steam[field].includes(appId);
-      const proposedValue = proposed[field].includes(appId);
-      const included = resolveValue({
-        base: baseValue, steam: steamValue, proposed: proposedValue, conflicts,
-        makeConflict: () => conflict({ identity: collectionIdentity, collectionName: name, kind: "membership", field, appId, baseValue, steamValue, repressurizerValue: proposedValue, explanation: `${name}: Steam and Repressurizer made opposite membership changes for app ${appId}.` }),
-      }) as boolean;
-      merged = setMembership(merged, field, appId, included);
-    }
-    Object.assign(result, merged);
+    // Membership is boolean: if both sides changed an ID, they agree.
+    // Apply Steam's delta to the local set and sort once per field.
+    const original = new Set(base[field]);
+    const remote = new Set(steam[field]);
+    const merged = new Set(proposed[field]);
+    for (const id of original) if (!remote.has(id)) merged.delete(id);
+    for (const id of remote) if (!original.has(id)) merged.add(id);
+    result[field] = [...merged].sort((left, right) => left - right);
   }
   return result;
 }

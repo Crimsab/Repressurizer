@@ -10,7 +10,7 @@ interface FailedGamesState {
   fails: Record<number, number>;
 
   recordFailure: (appId: number) => void;
-  resetFailure: (appId: number) => void;
+  resetFailure: (appIds: number | readonly number[]) => void;
   resetAll: () => void;
   isIgnored: (appId: number) => boolean;
   ignoredIds: () => number[];
@@ -33,10 +33,10 @@ export const useFailedGamesStore = create<FailedGamesState>((set, get) => ({
       return { fails: next };
     }),
 
-  resetFailure: (appId) =>
+  resetFailure: (appIds) =>
     set((state) => {
       const next = { ...state.fails };
-      delete next[appId];
+      for (const id of typeof appIds === "number" ? [appIds] : appIds) delete next[id];
       saveAsync(next);
       return { fails: next };
     }),
