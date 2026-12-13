@@ -390,8 +390,17 @@ function priceDisplay(details: GameDetails | undefined): ExportGameRecord["price
   };
 }
 
-function categoryNamesForApp(appid: number, cols: SteamCollection[]): string[] {
-  return cols.filter((c) => c.added.includes(appid)).map((c) => c.name);
+function categoryNamesByApp(collections: SteamCollection[], games: Record<number, OwnedGame>): Map<number, string[]> {
+  const names = new Map<number, string[]>();
+  for (const collection of collections) {
+    for (const id of new Set(collection.added)) {
+      if (!games[id]) continue;
+      const existing = names.get(id);
+      if (existing) existing.push(collection.name);
+      else names.set(id, [collection.name]);
+    }
+  }
+  return names;
 }
 
 function exportableCollections(opts: ExportOptions): SteamCollection[] {
@@ -447,7 +456,7 @@ function getGamesForScope(opts: ExportOptions, pickedCollections = pickCollectio
 function buildRecord(
   game: OwnedGame,
   opts: ExportOptions,
-  categoryCollections: SteamCollection[],
+  categoryNames: ReadonlyMap<number, string[]>,
   installedAppIdSet: ReadonlySet<number>,
 ): ExportGameRecord {
   const hltbMode = opts.hltbTimeMode ?? "main_story";
@@ -479,7 +488,7 @@ function buildRecord(
           confidence: hltb.confidence,
         }
       : null,
-    categories: categoryNamesForApp(game.appid, categoryCollections),
+    categories: categoryNames.get(game.appid) ?? [],
     genres: asList(details?.genres),
     features: asList(details?.categories),
     release_date: bestAvailableReleaseDate(details),
@@ -522,15 +531,17 @@ function matchesExportFilters(record: ExportGameRecord, filters: Required<Export
   return true;
 }
 
-function buildExportDataset(opts: ExportOptions): ExportDataset {
+function buildExportDataset(opts: ExportOptions, preview = false): ExportDataset {
   const fields = selectedFields(opts);
   const filters = normalizeFilters(opts.filters);
   const installedAppIdSet = new Set(opts.installedAppIds ?? []);
   const pickedCollections = pickCollections(opts);
-  const categoryCollections =
-    opts.scope === "categories" || opts.scope === "categories_pick" || opts.scope === "category"
-      ? pickedCollections
-      : exportableCollections(opts).filter((c) => c.id !== "hidden");
+  const categoryNames = !preview && fields.some((field) => field.key === "categories")
+    ? categoryNamesByApp(
+        opts.scope === "all" ? exportableCollections(opts).filter((c) => c.id !== "hidden") : pickedCollections,
+        opts.games,
+      )
+    : new Map<number, string[]>();
 
   if (isCategoriesStructured(opts)) {
     const categories: ExportCategoryRecord[] = [];
@@ -539,19 +550,24 @@ function buildExportDataset(opts: ExportOptions): ExportDataset {
     let skippedCategoryCount = 0;
 
     for (const collection of pickedCollections) {
-      const sourceGames = gamesFromIds(collection.added, opts.games);
-      for (const game of sourceGames) sourceAppIds.add(game.appid);
       const missingAppIds = collection.added.filter((id) => !opts.games[id]);
-      const rows = sourceGames
-        .map((game) => buildRecord(game, opts, categoryCollections, installedAppIdSet))
-        .filter((record) => matchesExportFilters(record, filters));
+      const rows: ExportGameRecord[] = [];
+      for (const game of gamesFromIds(collection.added, opts.games)) {
+        // Filters are shared across categories, including games rejected on the first visit.
+        if (!sourceAppIds.has(game.appid)) {
+          sourceAppIds.add(game.appid);
+          const record = buildRecord(game, opts, categoryNames, installedAppIdSet);
+          if (matchesExportFilters(record, filters)) includedByAppId.set(game.appid, record);
+        }
+        const row = includedByAppId.get(game.appid);
+        if (row) rows.push(row);
+      }
 
       if (opts.skipEmptyCategories && rows.length === 0) {
         skippedCategoryCount += 1;
         continue;
       }
 
-      for (const row of rows) includedByAppId.set(row.appid, row);
       categories.push({
         name: collection.name,
         key: collection.key,
@@ -576,7 +592,7 @@ function buildExportDataset(opts: ExportOptions): ExportDataset {
 
   const sourceGames = getGamesForScope(opts, pickedCollections);
   const games = sourceGames
-    .map((game) => buildRecord(game, opts, categoryCollections, installedAppIdSet))
+    .map((game) => buildRecord(game, opts, categoryNames, installedAppIdSet))
     .filter((record) => matchesExportFilters(record, filters));
 
   return {
@@ -946,7 +962,7 @@ export function getExportPreview(opts: ExportOptions): ExportPreview {
       fieldCount: 0,
     };
   }
-  const dataset = buildExportDataset(opts);
+  const dataset = buildExportDataset(opts, true);
   return {
     gameCount: dataset.games.length,
     categoryCount: isCategoriesStructured(opts) ? dataset.categories.length : 0,

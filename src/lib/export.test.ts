@@ -143,6 +143,27 @@ describe("manual export", () => {
     });
   });
 
+  it("preserves category order and counts shared games once per category", () => {
+    const opts = {
+      scope: "categories" as const,
+      format: "json" as const,
+      games,
+      collections: [
+        { ...collection("dynamic", "Dynamic", [2, 1, 1, 999]), is_dynamic: true },
+        collection("hidden", "Hidden", [1]),
+        collection("custom", "Custom", [1, 3]),
+      ],
+      fields: ["categories"] as const,
+      filters: { minSteamHours: 0.5 },
+    };
+
+    expect(getExportPreview(opts)).toMatchObject({ gameCount: 2, skippedGameCount: 1, categoryCount: 2 });
+    const shared = { name: "Alpha", categories: ["Dynamic", "Custom"] };
+    const exported = JSON.parse(generateExport(opts));
+    expect(exported[0]).toMatchObject({ source_game_count: 4, missing_appids: [999], games: [shared] });
+    expect(exported[1].games).toEqual([shared, { name: "Gamma", categories: ["Custom"] }]);
+  });
+
   it("applies metadata filters and selected HLTB mode to flat exports", () => {
     const exported = JSON.parse(
       generateExport({

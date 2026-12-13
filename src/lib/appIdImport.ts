@@ -96,7 +96,7 @@ export function createAppIdImportPlan({
   operation: AppIdImportOperation;
 }): AppIdImportPlan {
   const source = uniqueSortedIds(sourceIds);
-  const owned = new Set(uniqueSortedIds(ownedIds));
+  const owned = uniqueIds(ownedIds);
   const current = uniqueSortedIds(targetIds);
   const currentSet = new Set(current);
   const applicableIds = scope === "local" ? source : source.filter((id) => owned.has(id));
@@ -119,16 +119,18 @@ export function applyAppIdSetOperation(
   sourceIds: Iterable<number>,
   operation: AppIdImportOperation,
 ): number[] {
-  const target = uniqueSortedIds(targetIds);
-  const source = uniqueSortedIds(sourceIds);
-  const targetSet = new Set(target);
-  const sourceSet = new Set(source);
-
-  if (operation === "replace") return source;
-  if (operation === "subtract") return target.filter((id) => !sourceSet.has(id));
-  if (operation === "intersect") return target.filter((id) => sourceSet.has(id));
-  for (const id of source) targetSet.add(id);
-  return [...targetSet].sort((left, right) => left - right);
+  const target = uniqueIds(targetIds);
+  if (operation === "replace") return uniqueSortedIds(sourceIds);
+  if (operation === "subtract" || operation === "intersect") {
+    const source = uniqueIds(sourceIds);
+    for (const id of target) {
+      const keep = operation === "intersect" ? source.has(id) : !source.has(id);
+      if (!keep) target.delete(id);
+    }
+  } else {
+    addUniqueIds(target, sourceIds);
+  }
+  return [...target].sort((left, right) => left - right);
 }
 
 export function undoAppIdImportBatch(currentIds: number[], batch: AppIdImportBatch): number[] {
@@ -147,12 +149,12 @@ export function reconcileLinkedAppIdImports(
   ownedIds: Iterable<number>,
   batches: AppIdImportBatch[],
 ): SteamCollection[] {
-  const owned = new Set(uniqueSortedIds(ownedIds));
   const active = batches
     .filter((batch) => batch.active && batch.autoUpdate && batch.scope === "reference")
     .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
   if (active.length === 0) return collections;
 
+  const owned = uniqueIds(ownedIds);
   let changed = false;
   let next = collections;
   for (const batch of active) {
@@ -191,13 +193,24 @@ export function shouldAutoUpdateLinkedImport(
   return requested && scope === "reference" && operation !== "replace" && operation !== "intersect";
 }
 
+function addUniqueIds(target: Set<number>, ids: Iterable<number>): void {
+  for (const id of ids) {
+    if (Number.isFinite(id) && id > 0) target.add(Math.trunc(id));
+  }
+}
+
+function uniqueIds(ids: Iterable<number>): Set<number> {
+  const result = new Set<number>();
+  addUniqueIds(result, ids);
+  return result;
+}
+
 export function uniqueSortedIds(ids: Iterable<number>): number[] {
-  return [...new Set([...ids].filter((id) => Number.isFinite(id) && id > 0).map(Math.trunc))]
-    .sort((left, right) => left - right);
+  return [...uniqueIds(ids)].sort((left, right) => left - right);
 }
 
 function sameIds(left: number[], right: number[]): boolean {
   if (left.length !== right.length) return false;
-  const normalized = uniqueSortedIds(left);
-  return normalized.every((id, index) => id === right[index]);
+  const normalized = uniqueIds(left);
+  return normalized.size === right.length && right.every((id) => normalized.has(id));
 }

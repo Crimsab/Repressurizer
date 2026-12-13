@@ -104,5 +104,12 @@ describe("App ID import planning", () => {
       createdAt: 1,
     } as AppIdImportBatch;
     expect(reconcileLinkedAppIdImports([collection], [10, 20], [batch])[0].added).toEqual([10, 20]);
+
+    const unchanged = [{ ...collection, added: [20, 10] }];
+    expect(reconcileLinkedAppIdImports(unchanged, [10, 20], [batch])).toBe(unchanged);
+
+    const duplicates = [{ ...collection, added: [10, 10] }];
+    expect(reconcileLinkedAppIdImports(duplicates, [10, 20], [batch])[0].added).toEqual([10, 20]);
+    expect(duplicates[0].added).toEqual([10, 10]);
   });
 });
