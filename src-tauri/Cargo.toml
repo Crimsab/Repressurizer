@@ -40,7 +40,7 @@ tauri-plugin-notification = "2"
 tauri-plugin-log = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.157"
 log = "0.4"
 reqwest = { version = "0.13", features = ["json", "query", "socks"] }
 subtle = "2"
