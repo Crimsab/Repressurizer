@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useSettingsStore } from "../../stores/settingsStore";
-import { libraryTools, openLibraryTool } from "../studio/libraryTools";
+import { libraryTools, openLibraryTool, toolDestination } from "../studio/libraryTools";
 import { createPortal } from "react-dom";
 import {
   Backpack,
@@ -36,6 +35,7 @@ interface PaletteItem {
   id: string;
   group: PaletteGroup;
   label: string;
+  alias?: string;
   icon?: ReactNode;
   appId?: number;
   run: () => void;
@@ -45,7 +45,6 @@ const GROUP_ORDER: PaletteGroup[] = ["views", "tools", "games"];
 
 export function CommandPalette() {
   const t = useT();
-  const it = useSettingsStore(s => s.language === "it");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -124,8 +123,8 @@ export function CommandPalette() {
       { id: "tool-health", group: "tools", label: t("toolbar.metadataHealth"), icon: <Pulse size={14} />, run: () => openTool("metadata-health") },
       { id: "tool-friends", group: "tools", label: t("toolbar.friendCompare"), icon: <UsersThree size={14} />, run: () => openTool("friends") },
       ...libraryTools.map(([id, Icon, italian, english]) => ({
-        id: "library-" + id, group: "tools" as const, label: it ? italian : english,
-        icon: <Icon size={14} />, run: () => openLibraryTool(id),
+        id: "library-" + id, group: "tools" as const, label: t(`library.${id}`), alias: [italian, english, id==="saves"?"backup":""].join(" "),
+        icon: <Icon size={14} />, run: () => openLibraryTool(id, toolDestination(id, normalized)),
       })),
       { id: "tool-timeline", group: "tools", label: t("toolbar.timeline"), icon: <CalendarBlank size={14} />, run: () => openTool("timeline") },
     ];
@@ -144,8 +143,8 @@ export function CommandPalette() {
             }));
 
     const all = [...views, ...tools, ...gameItems];
-    return all.filter((item) => (prefix ? item.group === prefix : match(item.label)));
-  }, [collections, games, query, setActiveCategory, t, it]);
+    return all.filter((item) => (prefix ? item.group === prefix : match(item.label) || !!item.alias && match(item.alias)));
+  }, [collections, games, query, setActiveCategory, t]);
 
   const flatItems = items;
 

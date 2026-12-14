@@ -72,3 +72,22 @@
   .rp-progress .rp-pg-game .rp-muted { text-align: start; }
   .rp-progress .rp-field { font-size: 1rem; }
 }
+.rp-progress .rp-pg-trend > * {
+  display: grid;
+  grid-template-columns: minmax(0, 10em) 1fr minmax(0, 8em);
+  align-items: center;
+  text-align: start;
+  gap: 8px;
+  padding: 4px;
+  width: 100%;
+}
+.rp-progress .rp-pg-trend > * > :last-child { text-align: end; }
+.rp-progress .rp-pg-track { height: 6px; background: var(--raised); border-radius: 4px; overflow: hidden; }
+.rp-progress .rp-pg-track span { display: block; height: 100%; background: var(--green); }
+@media (hover: hover) {
+  .rp-progress .rp-pg-trend button:enabled:hover { background: var(--raised); }
+}
+@container (max-width: 380px) {
+  .rp-progress .rp-pg-trend > * { grid-template-columns: 1fr 1fr; }
+  .rp-progress .rp-pg-track { grid-area: 2 / 1 / 3 / -1; }
+}

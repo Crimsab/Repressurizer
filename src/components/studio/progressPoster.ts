@@ -69,7 +69,7 @@ export function drawPoster(
     label(formatTime(minutes, it), 1016, y, 36, soft, 276, true);
   });
   rect(64, 990, 952, 2, "#34544d");
-  label((it ? "Giorni di gioco  " : "Active days  ") + summary.days, 64, 1044, 32, green, 380);
+  label((it ? "Giorni registrati  " : "Days recorded  ") + summary.days, 64, 1044, 32, green, 380);
   label((it ? "Finiti  " : "Finished  ") + summary.finished.length, 1016, 1044, 32, green, 380, true);
   if (demo) label("Demo", 492, 1044, 32, soft, 180);
   return true;

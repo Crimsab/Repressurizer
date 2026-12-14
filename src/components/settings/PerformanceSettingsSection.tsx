@@ -43,7 +43,7 @@ function clampIntegerInput(value: string, fallback: number, min: number, max: nu
   return Math.max(min, Math.min(max, number));
 }
 
-export function PerformanceSettingsSection() {
+export function PerformanceSettingsSection({ showSpeed = true, showProxy = true }: { showSpeed?: boolean; showProxy?: boolean }) {
   const settings = useSettingsStore();
   const t = useT();
   const [testingProxyId, setTestingProxyId] = useState<string | null>(null);
@@ -63,10 +63,15 @@ export function PerformanceSettingsSection() {
   };
 
   const updateProxyProfile = (id: string, patch: Partial<ProxyProfile>) => {
-    const profiles = settings.proxySettings.profiles.map((profile) =>
-      profile.id === id ? { ...profile, ...patch } : profile
-    );
-    updateProxySettings({ profiles });
+    const { proxySettings, setSettings } = useSettingsStore.getState();
+    const profiles = proxySettings.profiles.map((profile) => {
+      if (profile.id !== id) return profile;
+      const changed = ["type", "host", "port", "username", "password"].some((key) => key in patch);
+      return changed
+        ? { ...profile, ...patch, lastTestStatus: "" as const, lastTestMessage: "", lastTestAt: 0, lastTestLatencyMs: 0 }
+        : { ...profile, ...patch };
+    });
+    setSettings({ proxySettings: { ...proxySettings, profiles } });
   };
 
   const handleAddProxyProfile = () => {
@@ -104,9 +109,14 @@ export function PerformanceSettingsSection() {
   };
 
   const handleTestProxyProfile = async (profile: ProxyProfile) => {
+    const stillCurrent = () => useSettingsStore.getState().proxySettings.profiles.some((current) =>
+      current.id === profile.id && current.type === profile.type && current.host === profile.host &&
+      current.port === profile.port && current.username === profile.username && current.password === profile.password
+    );
     setTestingProxyId(profile.id);
     try {
       const result = await testProxyProfile(profile);
+      if (!stillCurrent()) return;
       updateProxyProfile(profile.id, {
         lastTestStatus: result.ok ? "ok" : "failed",
         lastTestMessage: result.message,
@@ -114,6 +124,7 @@ export function PerformanceSettingsSection() {
         lastTestAt: Date.now(),
       });
     } catch (error) {
+      if (!stillCurrent()) return;
       updateProxyProfile(profile.id, {
         lastTestStatus: "failed",
         lastTestMessage: String(error),
@@ -127,7 +138,8 @@ export function PerformanceSettingsSection() {
 
   return (
               <div className="space-y-3">
-                <h3 className="text-[11px] uppercase tracking-wider text-repressurizer-text-faint font-medium">{t("settings.fetchSpeed")}</h3>
+                {showSpeed && <>
+                <h3 className="text-xs font-medium text-repressurizer-text-muted">{t("settings.fetchSpeed")}</h3>
                 <div className="rounded-xl bg-repressurizer-bg border border-repressurizer-border-subtle px-4 py-3 space-y-2">
                   <div className="flex items-center justify-between">
                     <p className="text-sm text-repressurizer-text">{t("settings.hltbConcurrency")}</p>
@@ -138,6 +150,7 @@ export function PerformanceSettingsSection() {
                     min={1}
                     max={10}
                     step={1}
+                    aria-label={t("settings.hltbConcurrency")}
                     value={settings.hltbConcurrency ?? 5}
                     onChange={(e) => settings.setSettings({ hltbConcurrency: Number(e.target.value) })}
                     className="w-full accent-repressurizer-accent"
@@ -155,7 +168,9 @@ export function PerformanceSettingsSection() {
                       className="w-full"
                       options={HLTB_TIME_MODES.map((mode) => ({
                         value: mode,
-                        label: hltbModeLabel(mode),
+                        label: settings.language === "it"
+                          ? { main_story: "Storia principale", main_extra: "Storia ed extra", completionist: "Completamento al 100%", first_available: "Prima stima disponibile" }[mode]
+                          : hltbModeLabel(mode),
                       }))}
                     />
                     <p className="mt-1.5 text-[11px] leading-relaxed text-repressurizer-text-faint">
@@ -173,6 +188,7 @@ export function PerformanceSettingsSection() {
                     min={1}
                     max={10}
                     step={1}
+                    aria-label={t("settings.achievementsConcurrency")}
                     value={settings.achievementsConcurrency ?? 5}
                     onChange={(e) => settings.setSettings({ achievementsConcurrency: Number(e.target.value) })}
                     className="w-full accent-repressurizer-accent"
@@ -269,6 +285,8 @@ export function PerformanceSettingsSection() {
                     </div>
                   </div>
                 </div>
+                </>}
+                {showProxy && (
                 <div className="rounded-xl bg-repressurizer-bg border border-repressurizer-border-subtle px-4 py-3 space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <div>
@@ -279,6 +297,7 @@ export function PerformanceSettingsSection() {
                     </div>
                     <input
                       type="checkbox"
+                      aria-label={t("settings.proxyRouting")}
                       checked={settings.proxySettings.enabled}
                       onChange={(e) => updateProxySettings({ enabled: e.target.checked })}
                       className="h-4 w-4 accent-repressurizer-accent"
@@ -346,8 +365,9 @@ export function PerformanceSettingsSection() {
                           <input
                             value={profile.name}
                             onChange={(e) => updateProxyProfile(profile.id, { name: e.target.value })}
+                            aria-label={t("settings.proxyName.placeholder")}
                             placeholder={t("settings.proxyName.placeholder")}
-                            className="min-w-0 flex-1 rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1.5 text-sm text-repressurizer-text focus:border-repressurizer-accent focus:outline-none"
+                            className="min-w-0 flex-1 rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1.5 text-base sm:text-sm text-repressurizer-text focus:border-repressurizer-accent focus-ring"
                           />
                           <label className="flex items-center gap-1.5 text-xs text-repressurizer-text-muted">
                             <input
@@ -360,6 +380,7 @@ export function PerformanceSettingsSection() {
                           </label>
                           <button
                             type="button"
+                            aria-label={t("common.delete") + " " + profile.name}
                             onClick={() => handleRemoveProxyProfile(profile.id)}
                             className="rounded-lg p-1.5 text-repressurizer-text-faint transition-colors hover:bg-repressurizer-danger/10 hover:text-repressurizer-danger"
                           >
@@ -382,8 +403,9 @@ export function PerformanceSettingsSection() {
                           <input
                             value={profile.host}
                             onChange={(e) => updateProxyProfile(profile.id, { host: e.target.value })}
+                            aria-label={t("settings.proxyHost.placeholder")}
                             placeholder={t("settings.proxyHost.placeholder")}
-                            className="min-w-0 rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1.5 text-sm text-repressurizer-text focus:border-repressurizer-accent focus:outline-none"
+                            className="min-w-0 rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1.5 text-base sm:text-sm text-repressurizer-text focus:border-repressurizer-accent focus-ring"
                           />
                           <input
                             type="number"
@@ -393,8 +415,9 @@ export function PerformanceSettingsSection() {
                             onChange={(e) => updateProxyProfile(profile.id, {
                               port: clampIntegerInput(e.target.value, profile.port || 8080, 1, 65535),
                             })}
+                            aria-label={t("settings.proxyPort.placeholder")}
                             placeholder={t("settings.proxyPort.placeholder")}
-                            className="rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1.5 text-sm text-repressurizer-text focus:border-repressurizer-accent focus:outline-none"
+                            className="rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1.5 text-base sm:text-sm text-repressurizer-text focus:border-repressurizer-accent focus-ring"
                           />
                           <input
                             type="number"
@@ -405,26 +428,28 @@ export function PerformanceSettingsSection() {
                               batchSize: clampIntegerInput(e.target.value, profile.batchSize || 1, 1, 100),
                             })}
                             title={t("settings.proxyBatch.title")}
-                            className="rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1.5 text-sm text-repressurizer-text focus:border-repressurizer-accent focus:outline-none"
+                            className="rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1.5 text-base sm:text-sm text-repressurizer-text focus:border-repressurizer-accent focus-ring"
                           />
                         </div>
                         <div className="mt-2 grid gap-2 sm:grid-cols-2">
                           <input
                             value={profile.username}
                             onChange={(e) => updateProxyProfile(profile.id, { username: e.target.value })}
+                            aria-label={t("settings.proxyUsername.placeholder")}
                             placeholder={t("settings.proxyUsername.placeholder")}
-                            className="rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1.5 text-sm text-repressurizer-text focus:border-repressurizer-accent focus:outline-none"
+                            className="rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1.5 text-base sm:text-sm text-repressurizer-text focus:border-repressurizer-accent focus-ring"
                           />
                           <input
                             type="password"
                             value={profile.password}
                             onChange={(e) => updateProxyProfile(profile.id, { password: e.target.value })}
+                            aria-label={t("settings.proxyPassword.placeholder")}
                             placeholder={t("settings.proxyPassword.placeholder")}
-                            className="rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1.5 text-sm text-repressurizer-text focus:border-repressurizer-accent focus:outline-none"
+                            className="rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1.5 text-base sm:text-sm text-repressurizer-text focus:border-repressurizer-accent focus-ring"
                           />
                         </div>
                         <div className="mt-2 flex items-center justify-between gap-3">
-                          <p className={`min-w-0 truncate text-xs ${
+                          <p className={`min-w-0 break-words text-xs ${
                             profile.lastTestStatus === "ok"
                               ? "text-repressurizer-accent"
                               : profile.lastTestStatus === "failed"
@@ -438,7 +463,7 @@ export function PerformanceSettingsSection() {
                           <button
                             type="button"
                             onClick={() => handleTestProxyProfile(profile)}
-                            disabled={testingProxyId === profile.id}
+                            disabled={testingProxyId !== null || !profile.host.trim()}
                             className="btn-press rounded-lg border border-repressurizer-border px-3 py-1.5 text-xs text-repressurizer-text-muted transition-colors hover:border-repressurizer-accent hover:text-repressurizer-accent disabled:opacity-50"
                           >
                             {testingProxyId === profile.id ? t("settings.proxy.testing") : t("settings.proxy.test")}
@@ -456,6 +481,7 @@ export function PerformanceSettingsSection() {
                     </button>
                   </div>
                 </div>
+                )}
               </div>
   );
 }

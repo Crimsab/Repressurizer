@@ -11,6 +11,7 @@ import {
   DEFAULT_HIDDEN_TOOLS,
   DEFAULT_PINNED_TOOLS,
   TOOLBAR_TOOLS,
+  pinnedSettings,
   type ToolbarToolId,
 } from "../../lib/toolbarTools";
 import { useT } from "../../lib/i18n";
@@ -37,16 +38,18 @@ export function ToolbarSettingsTab() {
     id: ToolbarToolId,
     location: "header" | "more" | "hidden",
   ) => {
+    if (location === "header") {
+      settings.setSettings(pinnedSettings(settings.toolbarToolOrder, settings.toolbarPinnedToolIds,
+        settings.toolbarHiddenToolIds, settings.toolbarVisibleCount, id));
+      return;
+    }
     const withoutId = (items: string[]) => items.filter((item) => item !== id);
     settings.setSettings({
       toolbarHiddenToolIds:
         location === "hidden"
           ? [...new Set([...withoutId(settings.toolbarHiddenToolIds), id])]
           : withoutId(settings.toolbarHiddenToolIds),
-      toolbarPinnedToolIds:
-        location === "header"
-          ? [...new Set([...withoutId(settings.toolbarPinnedToolIds), id])]
-          : withoutId(settings.toolbarPinnedToolIds),
+      toolbarPinnedToolIds: withoutId(settings.toolbarPinnedToolIds),
     });
   };
   const setVisibleCount = (value: number) => {
@@ -104,7 +107,7 @@ export function ToolbarSettingsTab() {
         {tools.map((tool, index) => {
           const hidden = settings.toolbarHiddenToolIds.includes(tool.id);
           const pinned = visiblePinnedSet.has(tool.id);
-          const headerFull = !pinned && visiblePinnedIds.length >= settings.toolbarVisibleCount;
+
           return (
             <div
               key={tool.id}
@@ -154,7 +157,6 @@ export function ToolbarSettingsTab() {
               >
                 <button
                   type="button"
-                  disabled={headerFull}
                   aria-pressed={pinned}
                   onClick={() => setLocation(tool.id, "header")}
                   className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-30 ${pinned ? "bg-repressurizer-accent/15 text-repressurizer-accent" : "text-repressurizer-text-faint hover:text-repressurizer-text"}`}

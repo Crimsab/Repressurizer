@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 export function NumberSetting({
   label,
@@ -20,13 +20,14 @@ export function NumberSetting({
   return (
     <div className="rounded-lg border border-repressurizer-border-subtle bg-repressurizer-surface px-3 py-2">
       <div className="mb-2 flex items-center justify-between gap-3">
-        <p className="truncate text-xs text-repressurizer-text-muted">{label}</p>
+        <p className="text-xs text-repressurizer-text-muted">{label}</p>
         <span className="font-mono text-xs tabular-nums text-repressurizer-accent">
           {value}{suffix ? ` ${suffix}` : ""}
         </span>
       </div>
       <input
         type="range"
+        aria-label={label}
         min={min}
         max={max}
         step={step}
@@ -53,10 +54,13 @@ export function ToggleRow({
   onChange: (value: boolean) => void;
   disabled?: boolean;
 }) {
+  const descriptionId = useId();
   return (
     <button
       type="button"
       role="switch"
+      aria-label={label}
+      aria-describedby={descriptionId}
       aria-checked={checked}
       aria-disabled={disabled}
       disabled={disabled}
@@ -74,7 +78,7 @@ export function ToggleRow({
       <span className={`mt-0.5 ${checked && !disabled ? "text-repressurizer-accent" : "text-repressurizer-text-faint"}`}>{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="text-sm text-repressurizer-text">{label}</p>
-        <p className="mt-0.5 text-xs leading-relaxed text-repressurizer-text-faint">{description}</p>
+        <p id={descriptionId} className="mt-0.5 text-xs leading-relaxed text-repressurizer-text-muted">{description}</p>
       </div>
       <span
         className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${

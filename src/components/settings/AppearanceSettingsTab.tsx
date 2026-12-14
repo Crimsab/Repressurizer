@@ -51,14 +51,18 @@ const CATEGORY_CHIP_FALLBACK_PREVIEW_SAMPLES = [
 ] as const;
 
 
-function AppearanceSection({ id, icon, title, isSectionVisible, children }: {
+function AppearanceSection({ id, icon, title, isSectionVisible, reveal, children }: {
+  reveal?: string;
   id: string;
   icon: ReactNode;
   title: string;
   isSectionVisible: (id: string) => boolean;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(reveal === id);
+  useEffect(() => {
+    if (reveal === id) setOpen(true);
+  }, [id, reveal]);
   if (!isSectionVisible(id)) return null;
   return (
     <section className="overflow-hidden rounded-xl border border-repressurizer-border-subtle bg-repressurizer-surface/35">
@@ -70,7 +74,7 @@ function AppearanceSection({ id, icon, title, isSectionVisible, children }: {
       >
         <span className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-repressurizer-accent/10 text-repressurizer-accent">{icon}</span>
-          <span className="truncate text-sm font-semibold text-white">{title}</span>
+          <span className="text-sm font-semibold text-repressurizer-text">{title}</span>
         </span>
         <CaretDown size={14} className={`shrink-0 text-repressurizer-text-faint transition-transform duration-150 ${open ? "" : "-rotate-90"}`} />
       </button>
@@ -79,7 +83,7 @@ function AppearanceSection({ id, icon, title, isSectionVisible, children }: {
   );
 }
 
-export function AppearanceTab({ isSectionVisible }: { isSectionVisible: (id: string) => boolean }) {
+export function AppearanceTab({ isSectionVisible, reveal }: { isSectionVisible: (id: string) => boolean; reveal?: string }) {
   const {
     accentColor,
     recentAccentColors,
@@ -202,7 +206,7 @@ export function AppearanceTab({ isSectionVisible }: { isSectionVisible: (id: str
   return (
     <div className="space-y-6">
       {/* Accent color */}
-      <AppearanceSection id="accent" icon={<Palette size={15} />} title={t("appearance.accentColor")} isSectionVisible={isSectionVisible}>
+      <AppearanceSection id="accent" icon={<Palette size={15} />} title={t("appearance.accentColor")} isSectionVisible={isSectionVisible} reveal={reveal}>
       <div className="space-y-3">
         <p className="text-xs text-repressurizer-text-faint -mt-1">{t("appearance.accentColor.desc")}</p>
 
@@ -290,11 +294,12 @@ export function AppearanceTab({ isSectionVisible }: { isSectionVisible: (id: str
               <label className="mb-1.5 block text-xs text-repressurizer-text-muted">{t("appearance.hexValue")}</label>
               <input
                 type="text"
+                aria-label={t("appearance.customHex")}
                 value={customHex}
                 onChange={(e) => handleCustomHex(e.target.value)}
                 placeholder="#10b981"
                 maxLength={7}
-                className="w-full rounded-lg border border-repressurizer-border bg-repressurizer-bg px-3 py-2 font-mono text-sm text-repressurizer-text transition-colors focus:border-repressurizer-accent focus:outline-none"
+                className="w-full rounded-lg border border-repressurizer-border bg-repressurizer-bg px-3 py-2 font-mono text-base sm:text-sm text-repressurizer-text transition-colors focus:border-repressurizer-accent focus-ring"
               />
               <button
                 onClick={closePicker}
@@ -317,7 +322,7 @@ export function AppearanceTab({ isSectionVisible }: { isSectionVisible: (id: str
       </AppearanceSection>
 
       {/* Category chip style */}
-      <AppearanceSection id="categoryChips" icon={<Stack size={15} />} title={t("appearance.categoryChips")} isSectionVisible={isSectionVisible}>
+      <AppearanceSection id="categoryChips" icon={<Stack size={15} />} title={t("appearance.categoryChips")} isSectionVisible={isSectionVisible} reveal={reveal}>
       <div className="space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -472,7 +477,7 @@ export function AppearanceTab({ isSectionVisible }: { isSectionVisible: (id: str
       </AppearanceSection>
 
       {/* UI visibility */}
-      <AppearanceSection id="visibility" icon={<Eye size={15} />} title={t("appearance.visibility")} isSectionVisible={isSectionVisible}>
+      <AppearanceSection id="visibility" icon={<Eye size={15} />} title={t("appearance.visibility")} isSectionVisible={isSectionVisible} reveal={reveal}>
       <div className="space-y-3">
         <ToggleRow
           icon={<Stack size={15} weight="duotone" />}
@@ -574,7 +579,7 @@ export function AppearanceTab({ isSectionVisible }: { isSectionVisible: (id: str
       </AppearanceSection>
 
       {/* Theme */}
-      <AppearanceSection id="theme" icon={<Moon size={15} />} title={t("appearance.theme")} isSectionVisible={isSectionVisible}>
+      <AppearanceSection id="theme" icon={<Moon size={15} />} title={t("appearance.theme")} isSectionVisible={isSectionVisible} reveal={reveal}>
       <div className="space-y-3">
         <div className="flex gap-2">
           {([
@@ -603,7 +608,7 @@ export function AppearanceTab({ isSectionVisible }: { isSectionVisible: (id: str
       </AppearanceSection>
 
       {/* Language */}
-      <AppearanceSection id="language" icon={<Globe size={15} />} title={t("appearance.language")} isSectionVisible={isSectionVisible}>
+      <AppearanceSection id="language" icon={<Globe size={15} />} title={t("appearance.language")} isSectionVisible={isSectionVisible} reveal={reveal}>
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {SUPPORTED_LOCALES.map((locale) => (
@@ -625,7 +630,7 @@ export function AppearanceTab({ isSectionVisible }: { isSectionVisible: (id: str
       </AppearanceSection>
 
       {/* Sidebar width */}
-      <AppearanceSection id="sidebar" icon={<SidebarSimple size={15} />} title={t("appearance.sidebarWidth")} isSectionVisible={isSectionVisible}>
+      <AppearanceSection id="sidebar" icon={<SidebarSimple size={15} />} title={t("appearance.sidebarWidth")} isSectionVisible={isSectionVisible} reveal={reveal}>
       <div className="space-y-3">
         <div className="flex items-center gap-3">
           <input

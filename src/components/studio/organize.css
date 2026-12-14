@@ -37,8 +37,8 @@
   cursor: pointer;
 }
 .rp-organize .org-cover {
-  flex: 0 0 80px;
-  height: 40px;
+  flex: 0 0 64px;
+  height: 32px;
   overflow: hidden;
   border-radius: 4px;
 }
@@ -89,4 +89,32 @@
 @container (max-width: 760px) {
   .rp-organize .org-doctor { grid-template-columns: minmax(0, 1fr); }
   .rp-organize .org-issues { flex-direction: row; flex-wrap: wrap; }
+  .rp-organize .org-issues strong { flex-basis: 100%; }
+}
+.rp-organize .org-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 8px 16px;
+  max-height: 12rem;
+  overflow: auto;
+  padding: 4px;
+}
+.rp-organize .org-pair,
+.rp-organize .org-group-title { padding: 8px 12px; }
+.rp-organize .org-pair + .org-pair { border-top: 1px solid var(--line); }
+.rp-organize .org-group-title {
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+.rp-organize .org-conflict { color: var(--color-repressurizer-warning); }
+.rp-organize .org-issues strong { padding: 12px 8px 4px; }
+.rp-organize .org-open > span { min-width: 0; }
+.rp-organize .org-reason { display: block; }
+.rp-organize .org-reason b { color: var(--ink); font-weight: 500; }
+.rp-organize .org-game input:disabled { cursor: default; }
+.rp-organize .rp-list:not(.rp-panel) > .org-game { padding: 8px 12px; }
+@container (max-width: 540px) {
+  .rp-organize .org-game .org-open { flex-basis: calc(100% - 32px); }
+  .rp-organize .org-game > .rp-row { margin-inline-start: auto; }
 }

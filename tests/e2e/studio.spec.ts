@@ -25,7 +25,6 @@ async function demo(page: Page) {
 }
 async function openTool(page: Page, name: string) {
   await click(page, "More tools");
-  await page.getByRole("menuitem", { name: "Library tools", exact: true }).click();
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 test("classic library stays mounted while a new tool is open", async ({ page }) => {
@@ -43,7 +42,7 @@ test("classic library stays mounted while a new tool is open", async ({ page }) 
     el.setAttribute("data-probe", "mounted");
     return el.scrollTop;
   });
-  await openTool(page, "Game DNA, Wrapped, challenges & calendar");
+  await openTool(page, "Progress");
   const modal = page.locator("[data-library-tool=progress]");
   await expect(modal.getByRole("button", { name: "Wrapped", exact: true })).toBeVisible();
   await expect(grid).toHaveAttribute("data-probe", "mounted");
@@ -73,10 +72,10 @@ test("classic tools open separately and leave categories unchanged", async ({ pa
   for (const [name, id] of [
     ["AutoCat from examples", "examples"],
     ["Library Doctor", "doctor"],
-    ["Series, editions, DLC & artwork", "catalog"],
+    ["Catalog", "catalog"],
     ["Save files", "saves"],
-    ["Import other platforms", "transfer"],
-    ["Folders & smart collections", "lists"],
+    ["Import games", "transfer"],
+    ["Folders and collections", "lists"],
   ]) {
     await openTool(page, name);
     const dialog = page.locator("[data-library-tool=" + id + "]");

@@ -88,6 +88,7 @@ import { DiaryFinishPrompt } from "./components/diary/DiaryFinishPrompt";
 import { StatusBar } from "./components/layout/StatusBar";
 import { FilterBar } from "./components/layout/FilterBar";
 import { ToastContainer } from "./components/ui/Toast";
+import { SaveBackupWorker } from "./components/studio/SaveBackupWorker";
 import { CommandPalette } from "./components/layout/CommandPalette";
 import { checkWishlistSales } from "./lib/wishlistSales";
 import { DialogOverlay } from "./components/ui/DialogOverlay";
@@ -1330,6 +1331,7 @@ function AppContent() {
 
   return (
     <>
+      {settingsHydrated && settings.setupComplete && <SaveBackupWorker />}
       {mainContent}
       {recoverySettingsDialog}
       {closeChoiceDialog}

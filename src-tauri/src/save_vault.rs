@@ -1,5 +1,6 @@
-//! Only a native picker grants access. The renderer gets a short-lived capability,
-//! never a path argument. Backups live outside the selected tree in app data.
+//! Only the native picker grants access. Opt-in grants live in private app data,
+//! scoped by account, game, canonical path and directory identity. The WebView
+//! can request a session, but cannot supply a path or a snapshot destination.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -8,7 +9,7 @@ use std::{
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
     sync::Mutex,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use uuid::Uuid;
@@ -18,6 +19,19 @@ const MAX_FILES: usize = 1024;
 const MAX_DEPTH: usize = 12;
 const MAX_HISTORY: usize = 100;
 const MAX_HEADER: usize = 2 * 1024 * 1024;
+
+const MAX_GAMES: usize = 32;
+const MAX_AUTOS: usize = 10;
+const AUTO_BYTES: u64 = 256 * 1024 * 1024;
+const INTERVAL_MS: u64 = 300_000;
+const STABLE: Duration = Duration::from_secs(30);
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
 
 type Files = BTreeMap<String, Vec<u8>>;
 type Result<T> = io::Result<T>;
@@ -90,7 +104,16 @@ fn with_parent<T>(path: &Path, operation: impl FnOnce(&Path) -> Result<T>) -> Re
         }
         operation(&pinned.join(name))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        // Hold the destination directory without FILE_SHARE_DELETE through
+        // the whole mutation. A rename must not redirect a verified write.
+        let canonical = parent.canonicalize()?;
+        directory(parent, false)?;
+        let (_pin, _) = windows_handle(&canonical, true)?;
+        operation(&canonical.join(name))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         operation(&parent.join(name))
     }
@@ -123,12 +146,66 @@ fn directory(path: &Path, create: bool) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn windows_handle(path: &Path, folder: bool) -> Result<(File, (u64, u64))> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, GetFinalPathNameByHandleW, BY_HANDLE_FILE_INFORMATION,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    };
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS);
+    if folder {
+        options.access_mode(0).share_mode(3);
+    }
+    let file = options.open(path)?;
+    let handle = file.as_raw_handle();
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    let mut buffer = vec![0u16; path.as_os_str().len() + 2];
+    // SAFETY: the File owns the live handle and both output buffers are valid.
+    let len = unsafe {
+        if GetFileInformationByHandle(handle, &mut info) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        GetFinalPathNameByHandleW(handle, buffer.as_mut_ptr(), buffer.len() as u32, 0)
+    } as usize;
+    if len == 0
+        || len >= buffer.len()
+        || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || (!folder && info.nNumberOfLinks != 1)
+        || Path::new(&String::from_utf16_lossy(&buffer[..len])) != path
+    {
+        return Err(fail("unsafe"));
+    }
+    let id = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    Ok((file, (info.dwVolumeSerialNumber.into(), id)))
+}
+
+fn folder_id(path: &Path) -> Result<(u64, u64)> {
+    directory(path, false)?;
+    #[cfg(windows)]
+    {
+        windows_handle(path, true).map(|(_, id)| id)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = checked(path)?;
+        Ok((meta.dev(), meta.ino()))
+    }
+}
+
 fn open_regular(path: &Path) -> Result<File> {
     directory(path.parent().ok_or_else(|| fail("unsafe"))?, false)?;
     let before = checked(path)?;
     if !before.is_file() {
         return Err(fail("unsafe"));
     }
+    #[cfg(windows)]
+    let file = windows_handle(path, false)?.0;
+    #[cfg(unix)]
     let file = with_parent(path, |p| File::open(p))?;
     #[cfg(unix)]
     {
@@ -160,12 +237,18 @@ fn read_file(path: &Path, remaining: u64) -> Result<Vec<u8>> {
 struct Tree {
     files: Files,
     folders: HashSet<String>,
+}
+
+#[derive(Default)]
+struct Inventory {
+    files: BTreeMap<String, (u64, SystemTime)>,
+    folders: HashSet<String>,
     bytes: u64,
 }
 
-impl Tree {
+impl Inventory {
     fn scan(&mut self, root: &Path, prefix: &str) -> Result<()> {
-        let dir = root.join(prefix);
+        let dir = child(root, prefix);
         directory(&dir, false)?;
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
@@ -179,7 +262,8 @@ impl Tree {
                 format!("{prefix}/{component}")
             };
             validate_name(&name)?;
-            if checked(&entry.path())?.is_dir() {
+            let meta = checked(&entry.path())?;
+            if meta.is_dir() {
                 if self.folders.len() >= MAX_FILES {
                     return Err(fail("limit"));
                 }
@@ -189,9 +273,11 @@ impl Tree {
                 if self.files.len() >= MAX_FILES {
                     return Err(fail("limit"));
                 }
-                let bytes = read_file(&entry.path(), MAX_BYTES - self.bytes)?;
-                self.bytes += bytes.len() as u64;
-                self.files.insert(name, bytes);
+                if meta.len() > MAX_BYTES - self.bytes {
+                    return Err(fail("limit"));
+                }
+                self.bytes += meta.len();
+                self.files.insert(name, (meta.len(), meta.modified()?));
             }
         }
         Ok(())
@@ -236,6 +322,8 @@ struct Header {
     scope: String,
     created: u64,
     safety: bool,
+    #[serde(default)]
+    automatic: bool,
     nonce: String,
     entries: Vec<(String, u64, String)>,
 }
@@ -252,6 +340,11 @@ struct Snapshot {
     id: String,
     created: u64,
     safety: bool,
+    automatic: bool,
+    #[serde(skip)]
+    fingerprint: String,
+    #[serde(skip)]
+    disk_bytes: u64,
     count: usize,
     bytes: u64,
 }
@@ -273,6 +366,7 @@ pub(crate) struct View {
     damaged: usize,
     storage: String,
     preview: Option<Preview>,
+    auto: String,
 }
 
 struct Review {
@@ -289,7 +383,6 @@ struct Selection {
     game: u32,
     account: String,
     review: Option<Review>,
-    #[cfg(unix)]
     identity: (u64, u64),
 }
 
@@ -308,12 +401,7 @@ impl Selection {
         let scope = digest(&serde_json::to_vec(&(&account, game, &root))?);
         let storage = data.join("save-vault-v1").join(&scope);
         directory(&storage, true)?;
-        #[cfg(unix)]
-        let identity = {
-            use std::os::unix::fs::MetadataExt;
-            let metadata = checked(&root)?;
-            (metadata.dev(), metadata.ino())
-        };
+        let identity = folder_id(&root)?;
         Ok(Self {
             root,
             storage,
@@ -322,24 +410,36 @@ impl Selection {
             game,
             account,
             review: None,
-            #[cfg(unix)]
             identity,
         })
     }
 
-    fn current(&self) -> Result<Tree> {
-        directory(&self.root, false)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let metadata = checked(&self.root)?;
-            if (metadata.dev(), metadata.ino()) != self.identity {
+    fn inventory(&self) -> Result<Inventory> {
+        if folder_id(&self.root)? != self.identity {
+            return Err(fail("changed"));
+        }
+        let mut inventory = Inventory::default();
+        inventory.scan(&self.root, "")?;
+        Ok(inventory)
+    }
+
+    fn capture(&self, inventory: &Inventory) -> Result<Tree> {
+        let mut files = Files::new();
+        for (name, (size, _)) in &inventory.files {
+            let bytes = read_file(&child(&self.root, name), *size)?;
+            if bytes.len() as u64 != *size {
                 return Err(fail("changed"));
             }
+            files.insert(name.clone(), bytes);
         }
-        let mut tree = Tree::default();
-        tree.scan(&self.root, "")?;
-        Ok(tree)
+        Ok(Tree {
+            files,
+            folders: inventory.folders.clone(),
+        })
+    }
+
+    fn current(&self) -> Result<Tree> {
+        self.capture(&self.inventory()?)
     }
 
     // Length-prefixed JSON manifest followed by the raw files in manifest order.
@@ -362,6 +462,7 @@ impl Selection {
         }
         let header: Header = serde_json::from_slice(&raw).map_err(|_| fail("corrupt"))?;
         let count = header.entries.len();
+        let fingerprint = digest(&serde_json::to_vec(&header.entries)?);
         if header.scope != self.scope || count > MAX_FILES || (!header.safety && count == 0) {
             return Err(fail("corrupt"));
         }
@@ -391,6 +492,9 @@ impl Selection {
                 id: id.to_owned(),
                 created: header.created,
                 safety: header.safety,
+                automatic: header.automatic && !header.safety,
+                fingerprint,
+                disk_bytes: 4 + len as u64 + bytes,
                 count,
                 bytes,
             },
@@ -422,11 +526,23 @@ impl Selection {
             damaged,
             storage: self.storage.display().to_string(),
             preview: None,
+            auto: "off".into(),
         })
     }
 
     fn save(&self, files: &Files, safety: bool) -> Result<String> {
         let view = self.view()?;
+        self.write_snapshot(files, index(files), safety, false, &view)
+    }
+
+    fn write_snapshot(
+        &self,
+        files: &Files,
+        entries: Vec<(String, u64, String)>,
+        safety: bool,
+        automatic: bool,
+        view: &View,
+    ) -> Result<String> {
         // Reserve room for a restore and its reversal even at the manual limit.
         let limit = if safety { MAX_HISTORY + 2 } else { MAX_HISTORY };
         if view.history.len() + view.damaged >= limit {
@@ -437,13 +553,11 @@ impl Selection {
         }
         let header = Header {
             scope: self.scope.clone(),
-            created: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as u64,
+            created: now_ms(),
             safety,
+            automatic,
             nonce: Uuid::new_v4().to_string(),
-            entries: index(files),
+            entries,
         };
         let mut names = HashSet::new();
         if files.keys().any(|name| !names.insert(name.to_lowercase())) {
@@ -538,6 +652,7 @@ impl Selection {
             .take()
             .filter(|r| r.token == token)
             .ok_or_else(|| fail("changed"))?;
+        allow_restore(&self.root)?;
         if !confirm(&self.root) {
             return Ok(false);
         }
@@ -550,6 +665,7 @@ impl Selection {
         if self.current()?.files != current {
             return Err(fail("changed"));
         }
+        allow_restore(&self.root)?;
         self.apply(&current, &target)
             .map_err(|_| fail("interrupted"))?;
         Ok(true)
@@ -560,7 +676,7 @@ impl Selection {
         // before growing so even a partial restore stays inside the scan caps.
         for (name, old) in current {
             if !target.contains_key(name) {
-                let path = self.root.join(name);
+                let path = child(&self.root, name);
                 if &read_file(&path, MAX_BYTES)? != old {
                     return Err(fail("changed"));
                 }
@@ -574,7 +690,7 @@ impl Selection {
             if previous == Some(bytes) {
                 continue;
             }
-            let path = self.root.join(name);
+            let path = child(&self.root, name);
             atomic_write(&path, |file| {
                 file.write_all(bytes)?;
                 match previous {
@@ -593,16 +709,281 @@ impl Selection {
     }
 }
 
+// Paths in a Windows canonical (verbatim) path must use native separators.
+fn child(root: &Path, name: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    path.extend(name.split('/').filter(|part| !part.is_empty()));
+    path
+}
+
+fn allow_restore(root: &Path) -> Result<()> {
+    for component in root.components() {
+        let name = component.as_os_str().to_string_lossy();
+        if ["steam", "steamapps", "steamlibrary", "userdata", ".steam"]
+            .iter()
+            .any(|reserved| name.eq_ignore_ascii_case(reserved))
+        {
+            return Err(fail("steam"));
+        }
+    }
+    if let Some(steam) = crate::app_data::read_app_setting_string("steamPath")
+        .filter(|path| !path.is_empty())
+        .and_then(|path| PathBuf::from(path).canonicalize().ok())
+    {
+        if root.starts_with(&steam) || steam.starts_with(root) {
+            return Err(fail("steam"));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Grant {
+    root: PathBuf,
+    identity: (u64, u64),
+    scope: String,
+    paused: bool,
+}
+
+impl Grant {
+    fn from_picker(vault: &Selection) -> Result<Self> {
+        if folder_id(&vault.root)? != vault.identity {
+            return Err(fail("changed"));
+        }
+        Ok(Self {
+            root: vault.root.clone(),
+            identity: vault.identity,
+            scope: vault.scope.clone(),
+            paused: false,
+        })
+    }
+
+    fn reopen(&self, data: &Path, account: &str, game: u32) -> Result<Selection> {
+        // Require an existing picker-created scope before touching the source.
+        let scope = digest(&serde_json::to_vec(&(account, game, &self.root))?);
+        if scope != self.scope
+            || self.root.parent().is_none()
+            || self.root.starts_with(data)
+            || data.starts_with(&self.root)
+        {
+            return Err(fail("unsafe"));
+        }
+        let storage = data.join("save-vault-v1").join(&scope);
+        directory(&storage, false)?;
+        if folder_id(&self.root)? != self.identity || self.root.canonicalize()? != self.root {
+            return Err(fail("changed"));
+        }
+        Ok(Selection {
+            root: self.root.clone(),
+            storage,
+            scope,
+            session: Uuid::new_v4().to_string(),
+            game,
+            account: account.to_owned(),
+            review: None,
+            identity: self.identity,
+        })
+    }
+}
+
+type Grants = BTreeMap<u32, Grant>;
+
+fn grant_path(data: &Path, account: &str) -> PathBuf {
+    data.join("save-vault-v1")
+        .join(format!("auto-{}.json", digest(account.as_bytes())))
+}
+
+fn load_grants(data: &Path, account: &str) -> Result<Grants> {
+    let raw = match read_file(&grant_path(data, account), MAX_HEADER as u64) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Grants::new()),
+        Err(e) => return Err(e),
+    };
+    let grants: Grants = serde_json::from_slice(&raw).map_err(|_| fail("registry"))?;
+    if grants.len() > MAX_GAMES || grants.contains_key(&0) {
+        return Err(fail("registry"));
+    }
+    Ok(grants)
+}
+
+fn store_grants(data: &Path, account: &str, grants: &Grants) -> Result<()> {
+    let raw = serde_json::to_vec(grants)?;
+    if grants.len() > MAX_GAMES || raw.len() > MAX_HEADER {
+        return Err(fail("games"));
+    }
+    atomic_write(&grant_path(data, account), |file| file.write_all(&raw))
+}
+
+#[derive(Default)]
+struct Probe {
+    scanned: Option<Instant>,
+    stamp: Option<String>,
+    settled: bool,
+    state: Option<&'static str>,
+    next_copy: u64,
+}
+
+impl Probe {
+    fn check(&mut self, vault: &Selection, now: u64) -> Result<&'static str> {
+        let inventory = vault.inventory()?;
+        if inventory.files.is_empty() {
+            self.stamp = None;
+            return Ok("empty");
+        }
+        let stamp = digest(&serde_json::to_vec(&inventory.files)?);
+        if self.stamp.as_ref() != Some(&stamp) {
+            self.stamp = Some(stamp);
+            self.settled = false;
+            return Ok("waiting");
+        }
+        if self.settled {
+            return Ok("current");
+        }
+        if now < self.next_copy {
+            return Ok("cooldown");
+        }
+        let view = vault.view()?;
+        if let Some(last) = view.history.iter().find(|item| item.automatic) {
+            self.next_copy = last.created.min(now).saturating_add(INTERVAL_MS);
+            if now < self.next_copy {
+                return Ok("cooldown");
+            }
+        }
+        if view.history.len() + view.damaged >= MAX_HISTORY {
+            return Err(fail("full"));
+        }
+        let tree = vault.capture(&inventory)?;
+        if vault.inventory()?.files != inventory.files {
+            return Err(fail("changed"));
+        }
+        let entries = index(&tree.files);
+        let fingerprint = digest(&serde_json::to_vec(&entries)?);
+        if let Some(previous) = view
+            .history
+            .iter()
+            .find(|s| !s.safety && s.fingerprint == fingerprint)
+        {
+            // A valid header alone does not prove that the payload survived.
+            if vault.read(&previous.id, true).is_ok() {
+                self.settled = true;
+                return Ok("current");
+            }
+        }
+        // Leave enough headroom for a full safety copy during manual restore.
+        if fs2::available_space(&vault.storage)?
+            < inventory.bytes + MAX_BYTES + 2 * MAX_HEADER as u64 + 8
+        {
+            return Err(fail("full"));
+        }
+        let id = vault.write_snapshot(&tree.files, entries, false, true, &view)?;
+        self.next_copy = now.saturating_add(INTERVAL_MS);
+        // Only prune older automatic copies after the new one verified on disk.
+        vault.prune(&view, &id)?;
+        self.settled = true;
+        Ok("saved")
+    }
+}
+
+impl Selection {
+    fn prune(&self, previous: &View, newest: &str) -> Result<()> {
+        let mut bytes = self.read(newest, false)?.0.disk_bytes;
+        for (i, snapshot) in previous.history.iter().filter(|s| s.automatic).enumerate() {
+            bytes += snapshot.disk_bytes;
+            if i + 1 >= MAX_AUTOS || bytes > AUTO_BYTES {
+                let path = self.storage.join(format!("{}.rps", snapshot.id));
+                directory(&self.storage, false)?;
+                if self.read(&snapshot.id, false)?.0.automatic {
+                    with_parent(&path, |p| fs::remove_file(p))?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Worker {
+    account: String,
+    probes: BTreeMap<u32, Probe>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(crate) enum Reply {
+    Vault(Box<View>),
+    Tick { game: u32, state: &'static str },
+}
+
+impl Worker {
+    fn tick(&mut self, data: &Path, grants: &Grants) -> Option<Reply> {
+        let now = Instant::now();
+        let (&game, grant) = grants
+            .iter()
+            .filter(|(_, g)| !g.paused)
+            .min_by_key(|(id, _)| self.probes.get(*id).and_then(|p| p.scanned))?;
+        let probe = self.probes.entry(game).or_default();
+        if probe
+            .scanned
+            .is_some_and(|last| now.duration_since(last) < STABLE)
+        {
+            return Some(Reply::Tick {
+                game: 0,
+                state: "idle",
+            });
+        }
+        probe.scanned = Some(now);
+        let state = match grant
+            .reopen(data, &self.account, game)
+            .and_then(|vault| probe.check(&vault, now_ms()))
+        {
+            Ok(state) => state,
+            Err(error) => {
+                probe.stamp = None;
+                match error.to_string().as_str() {
+                    "unsafe" => "unsafe",
+                    "limit" => "limit",
+                    "full" => "full",
+                    "changed" => "changed",
+                    _ => "unavailable",
+                }
+            }
+        };
+        probe.state = Some(if state == "saved" { "current" } else { state });
+        Some(Reply::Tick { game, state })
+    }
+
+    fn status(&self, game: u32, grants: &Grants) -> String {
+        match grants.get(&game) {
+            None => "off",
+            Some(grant) if grant.paused => "paused",
+            Some(_) => self
+                .probes
+                .get(&game)
+                .and_then(|p| p.state)
+                .unwrap_or("waiting"),
+        }
+        .into()
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Action {
-    Choose,
-    Refresh,
-    Backup,
+    Choose {},
+    Open {},
+    Enable {},
+    Pause {},
+    Resume {},
+    Disable {},
+    Tick {},
+    Refresh {},
+    Backup {},
     Preview { id: String },
     Restore { token: String },
 }
 
+static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 static SELECTION: Mutex<Option<Selection>> = Mutex::new(None);
 
 #[tauri::command]
@@ -613,7 +994,7 @@ pub(crate) async fn save_vault(
     session: Option<String>,
     request: Action,
     it: bool,
-) -> std::result::Result<Option<View>, String> {
+) -> std::result::Result<Option<Reply>, String> {
     crate::io_task::run(move || {
         handle(&app, account, game, session, request, it).map_err(|error| error.to_string())
     })
@@ -627,12 +1008,73 @@ fn handle(
     session: Option<String>,
     request: Action,
     it: bool,
-) -> Result<Option<View>> {
-    if game == 0 || account.is_empty() || account.len() > 128 {
+) -> Result<Option<Reply>> {
+    if (game == 0) != matches!(request, Action::Tick {})
+        || account.is_empty()
+        || account.len() > 128
+    {
         return Err(fail("unsafe"));
     }
     let mut active = SELECTION.try_lock().map_err(|_| fail("busy"))?;
-    if matches!(request, Action::Choose) {
+    let mut guard = WORKER.try_lock().map_err(|_| fail("busy"))?;
+    let worker = guard.get_or_insert_with(Worker::default);
+    if worker.account != account {
+        worker.account = account.clone();
+        worker.probes.clear();
+    }
+    let data = crate::app_data_dir().ok_or_else(|| fail("storage"))?;
+    match directory(&data, matches!(request, Action::Choose {})) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        result => result?,
+    }
+    let data = data.canonicalize()?;
+    let mut grants = load_grants(&data, &account)?;
+    if matches!(request, Action::Tick {}) {
+        return Ok(worker.tick(&data, &grants));
+    }
+    if matches!(request, Action::Open {}) {
+        let Some(grant) = grants.get(&game) else {
+            return Ok(None);
+        };
+        let selected = match grant.reopen(&data, &account, game) {
+            Ok(selected) => selected,
+            Err(_) => {
+                // A disconnected or replaced folder must still be revocable.
+                return Ok(Some(Reply::Vault(Box::new(View {
+                    folder: grant.root.display().to_string(),
+                    storage: String::new(),
+                    session: String::new(),
+                    history: vec![],
+                    damaged: 0,
+                    preview: None,
+                    auto: if grant.paused {
+                        "paused"
+                    } else {
+                        "unavailable"
+                    }
+                    .into(),
+                }))));
+            }
+        };
+        let mut view = selected.view()?;
+        view.auto = worker.status(game, &grants);
+        *active = Some(selected);
+        return Ok(Some(Reply::Vault(Box::new(view))));
+    }
+    if matches!(request, Action::Disable {}) {
+        grants.remove(&game);
+        store_grants(&data, &account, &grants)?;
+        worker.probes.remove(&game);
+        if !active.as_ref().is_some_and(|v| {
+            v.game == game && v.account == account && session.as_ref() == Some(&v.session)
+        }) {
+            return Ok(None);
+        }
+    }
+    if matches!(request, Action::Choose {}) && grants.contains_key(&game) {
+        return Err(fail("session"));
+    }
+    if matches!(request, Action::Choose {}) {
         let title = if it {
             "Seleziona la cartella dei salvataggi"
         } else {
@@ -647,20 +1089,37 @@ fn handle(
             return Ok(None);
         };
         let root = folder.into_path().map_err(|_| fail("unsafe"))?;
-        let data = crate::app_data_dir().ok_or_else(|| fail("storage"))?;
         let selected = Selection::new(root, data, game, account)?;
         let view = selected.view()?;
         *active = Some(selected);
-        return Ok(Some(view));
+        return Ok(Some(Reply::Vault(Box::new(view))));
     }
     let vault = active
         .as_mut()
         .filter(|v| v.game == game && v.account == account && session.as_ref() == Some(&v.session))
         .ok_or_else(|| fail("session"))?;
     let preview = match request {
-        Action::Choose => unreachable!(),
-        Action::Refresh => None,
-        Action::Backup => {
+        Action::Choose {} | Action::Open {} | Action::Tick {} => unreachable!(),
+        Action::Refresh {} | Action::Disable {} => None,
+        Action::Enable {} | Action::Pause {} | Action::Resume {} => {
+            if matches!(request, Action::Enable {}) {
+                if grants.contains_key(&game) {
+                    return Err(fail("session"));
+                }
+                grants.insert(game, Grant::from_picker(vault)?);
+            } else {
+                let grant = grants
+                    .get_mut(&game)
+                    .filter(|grant| grant.scope == vault.scope)
+                    .ok_or_else(|| fail("session"))?;
+                grant.paused = matches!(request, Action::Pause {});
+            }
+            store_grants(&data, &account, &grants)?;
+            worker.probes.remove(&game);
+            vault.review = None;
+            None
+        }
+        Action::Backup {} => {
             vault.review = None;
             vault.save(&vault.current()?.files, false)?;
             None
@@ -684,7 +1143,8 @@ fn handle(
     };
     let mut view = vault.view()?;
     view.preview = preview;
-    Ok(Some(view))
+    view.auto = worker.status(game, &grants);
+    Ok(Some(Reply::Vault(Box::new(view))))
 }
 
 #[cfg(test)]
@@ -715,6 +1175,140 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn grants_survive_restart_but_not_account_game_or_folder_changes() {
+        let temp = Sandbox::create();
+        let data = temp.0.join("data");
+        let vault = temp.select(1);
+        let mut grants = Grants::from([(1, Grant::from_picker(&vault).unwrap())]);
+        grants.get_mut(&1).unwrap().paused = true;
+        store_grants(&data, "123", &grants).unwrap();
+        let grants = load_grants(&data, "123").unwrap();
+        assert!(load_grants(&data, "other").unwrap().is_empty());
+        assert!(Worker::default().tick(&data, &grants).is_none());
+        let grant = &grants[&1];
+        assert!(grant.paused);
+        assert!(grant.reopen(&data, "other", 1).is_err());
+        assert!(grant.reopen(&data, "123", 2).is_err());
+        let reopened = grant.reopen(&data, "123", 1).unwrap();
+        assert_ne!(vault.session, reopened.session);
+        assert_eq!(vault.scope, reopened.scope);
+        fs::rename(&vault.root, temp.0.join("old")).unwrap();
+        fs::create_dir(&vault.root).unwrap();
+        assert!(grant.reopen(&data, "123", 1).is_err());
+        store_grants(&data, "123", &Grants::new()).unwrap();
+        assert!(load_grants(&data, "123").unwrap().is_empty());
+    }
+
+    #[test]
+    fn automatic_copies_require_stability_and_throttle_across_restarts() {
+        let temp = Sandbox::create();
+        let data = temp.0.join("data");
+        let vault = temp.select(1);
+        let grants = Grants::from([(1, Grant::from_picker(&vault).unwrap())]);
+        let mut worker = Worker {
+            account: "123".into(),
+            ..Worker::default()
+        };
+        let path = vault.root.join("slot");
+        fs::write(&path, "a").unwrap();
+        assert!(matches!(
+            worker.tick(&data, &grants),
+            Some(Reply::Tick {
+                state: "waiting",
+                ..
+            })
+        ));
+        assert!(matches!(
+            worker.tick(&data, &grants),
+            Some(Reply::Tick { state: "idle", .. })
+        ));
+        fs::write(&path, "next").unwrap();
+        let probe = worker.probes.get_mut(&1).unwrap();
+        assert_eq!(probe.check(&vault, now_ms()).unwrap(), "waiting");
+        assert!(vault.view().unwrap().history.is_empty());
+        assert_eq!(probe.check(&vault, now_ms()).unwrap(), "saved");
+        let history = vault.view().unwrap().history;
+        assert_eq!(history.len(), 1);
+        assert!(history[0].automatic);
+        assert!(!history[0].safety);
+        let mut restarted = Probe::default();
+        let now = history[0].created;
+        assert_eq!(restarted.check(&vault, now).unwrap(), "waiting");
+        assert_eq!(restarted.check(&vault, now).unwrap(), "cooldown");
+        assert_eq!(
+            restarted.check(&vault, now + INTERVAL_MS).unwrap(),
+            "current"
+        );
+        assert_eq!(vault.view().unwrap().history.len(), 1);
+        fs::remove_file(path).unwrap();
+        assert_eq!(restarted.check(&vault, now + INTERVAL_MS).unwrap(), "empty");
+        assert_eq!(vault.view().unwrap().history.len(), 1);
+    }
+
+    #[test]
+    fn automatic_rotation_keeps_manual_and_safety_copies() {
+        let temp = Sandbox::create();
+        let vault = temp.select(1);
+        let slot = vault.root.join("slot");
+        fs::write(&slot, "original").unwrap();
+        let files = vault.current().unwrap().files;
+        let manual = vault.save(&files, false).unwrap();
+        let safety = vault.save(&files, true).unwrap();
+        let mut probe = Probe::default();
+        let now = now_ms();
+        assert_eq!(probe.check(&vault, now).unwrap(), "waiting");
+        assert_eq!(probe.check(&vault, now).unwrap(), "current");
+        for i in 1..=MAX_AUTOS + 2 {
+            fs::write(&slot, vec![1u8; i]).unwrap();
+            let step = now + i as u64 * INTERVAL_MS;
+            assert_eq!(probe.check(&vault, step).unwrap(), "waiting");
+            assert_eq!(probe.check(&vault, step).unwrap(), "saved");
+        }
+        let history = vault.view().unwrap().history;
+        assert_eq!(history.len(), MAX_AUTOS + 2);
+        assert_eq!(vault.read(&manual, true).unwrap().1, files);
+        assert_eq!(vault.read(&safety, true).unwrap().1, files);
+        assert_eq!(fs::read(slot).unwrap(), vec![1u8; MAX_AUTOS + 2]);
+    }
+
+    #[test]
+    fn steam_trees_are_read_only() {
+        let temp = Sandbox::create();
+        let steam = temp.0.join("Steam").join("userdata");
+        fs::create_dir_all(&steam).unwrap();
+        let mut vault = Selection::new(steam, temp.0.join("data"), 1, "123".into()).unwrap();
+        let path = vault.root.join("slot");
+        fs::write(&path, "original").unwrap();
+        let id = vault.save(&vault.current().unwrap().files, false).unwrap();
+        fs::write(&path, "current").unwrap();
+        let plan = vault.preview(id).unwrap();
+        assert_eq!(
+            vault
+                .restore(&plan.token, |_| true)
+                .unwrap_err()
+                .to_string(),
+            "steam"
+        );
+        assert_eq!(fs::read(path).unwrap(), b"current");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn worker_rejects_symlinked_grant_registry_and_nested_links() {
+        use std::os::unix::fs::symlink;
+        let temp = Sandbox::create();
+        let data = temp.0.join("data");
+        let vault = temp.select(1);
+        let outside = temp.0.join("outside");
+        fs::write(&outside, "{}").unwrap();
+        symlink(&outside, grant_path(&data, "123")).unwrap();
+        assert!(load_grants(&data, "123").is_err());
+        symlink(&outside, vault.root.join("slot")).unwrap();
+        assert!(Probe::default().check(&vault, now_ms()).is_err());
+        assert!(vault.view().unwrap().history.is_empty());
     }
 
     #[test]
@@ -802,6 +1396,13 @@ mod tests {
             serde_json::from_str::<Action>(r#"{"action":"preview","id":"123","path":"/tmp"}"#)
                 .is_err()
         );
+        for action in ["open", "enable", "pause", "resume", "disable", "tick"] {
+            let input = serde_json::json!({ "action": action, "path": "/tmp" });
+            assert!(serde_json::from_value::<Action>(input).is_err());
+            assert!(
+                serde_json::from_value::<Action>(serde_json::json!({ "action": action })).is_ok()
+            );
+        }
         let temp = Sandbox::create();
         let vault = temp.select(1);
         assert!(vault.read("../foo", true).is_err());

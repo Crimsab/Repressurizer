@@ -6,9 +6,10 @@ import {
 } from "@tauri-apps/plugin-autostart";
 import { BellRinging, GameController, Monitor, Tray } from "@phosphor-icons/react";
 import { useSettingsStore } from "../../stores/settingsStore";
-import { useT } from "../../lib/i18n";
+import { t as translate, useT } from "../../lib/i18n";
 import type { AppStartupMode } from "../../lib/types";
 import { SelectMenu } from "../ui/SelectMenu";
+import { localPreview } from "./integrationStatus";
 import { ToggleRow } from "./SettingsControls";
 
 const LIBRARY_REFRESH_INTERVAL_OPTIONS = [15, 30, 60, 180, 360] as const;
@@ -25,6 +26,7 @@ export function BackgroundSettingsSection() {
   const [autostartError, setAutostartError] = useState("");
 
   useEffect(() => {
+    if (localPreview) return;
     let cancelled = false;
     isAutostartEnabled()
       .then((enabled) => {
@@ -33,14 +35,15 @@ export function BackgroundSettingsSection() {
         if (enabled !== startOnLogin) setSettings({ startOnLogin: enabled });
       })
       .catch((error) => {
-        if (!cancelled) setAutostartError(t("settings.startOnLogin.failed", { error: String(error) }));
+        if (!cancelled) setAutostartError(translate("settings.startOnLogin.failed", { error: String(error) }));
       });
     return () => {
       cancelled = true;
     };
-  }, [setSettings, startOnLogin, t]);
+  }, [setSettings, startOnLogin]);
 
   const handleStartOnLoginChange = async (enabled: boolean) => {
+    if (localPreview || autostartBusy) return;
     setAutostartBusy(true);
     setAutostartError("");
     try {
@@ -78,11 +81,15 @@ export function BackgroundSettingsSection() {
       <ToggleRow
         icon={<Tray size={15} weight="duotone" />}
         label={autostartBusy ? t("settings.startOnLogin.checking") : t("settings.startOnLogin")}
-        description={t("settings.startOnLogin.desc")}
-        checked={startOnLogin ?? false}
+        description={localPreview ? t("settings.preview.autostart") : t("settings.startOnLogin.desc")}
+        disabled={localPreview || autostartBusy}
+        checked={!localPreview && Boolean(startOnLogin)}
         onChange={handleStartOnLoginChange}
       />
-      {(startOnLogin || autostartRegistered) && (
+      {autostartError && (
+        <p role="alert" className="break-words text-xs text-repressurizer-danger">{autostartError}</p>
+      )}
+      {!localPreview && (startOnLogin || autostartRegistered) && (
         <div className="rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg px-4 py-3">
           <div className="mb-3 flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -93,11 +100,6 @@ export function BackgroundSettingsSection() {
                   : t("settings.startOnLogin.notRegistered")}
               </p>
             </div>
-            {autostartError && (
-              <p className="max-w-[280px] text-right text-xs leading-relaxed text-repressurizer-danger">
-                {autostartError}
-              </p>
-            )}
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {startModes.map((option) => {
@@ -167,6 +169,7 @@ export function SteamLibraryRefreshSection() {
           <button
             type="button"
             role="switch"
+            aria-label={t("settings.libraryAutoRefresh")}
             aria-checked={enabled ?? false}
             onClick={() => setSettings({ autoRefreshLibraryEnabled: !(enabled ?? false) })}
             className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${

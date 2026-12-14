@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ChatText,
   CheckCircle,
@@ -7,11 +7,9 @@ import {
   Robot,
   ShieldCheck,
   Terminal,
-  Warning,
 } from "@phosphor-icons/react";
 import { useT } from "../../lib/i18n";
 import { useSettingsStore } from "../../stores/settingsStore";
-import { getStartupContext } from "../../lib/tauri";
 import { SelectMenu } from "../ui/SelectMenu";
 
 const MCP_STARTER_PROMPT = `Use the Repressurizer MCP server to help with my Steam library. Start with get_library_context for a compact overview, or use library_summary and get_play_history separately. Then use search_games, get_game, list_collections, or recommend_games as needed. Treat play history as observed activity only: never invent a historical first-launch date. Follow the user's selected integration profile. Before any write, show the exact change and wait for explicit confirmation; never access arbitrary files, shell commands, or network resources.`;
@@ -20,27 +18,22 @@ export function McpSettingsSection() {
   const t = useT();
   const settings = useSettingsStore();
   const [copied, setCopied] = useState<"config" | "prompt" | null>(null);
-  const [portable, setPortable] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    getStartupContext()
-      .then((context) => {
-        if (!cancelled) setPortable(context.updaterKind === "windows-portable");
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+  const [copyFailed, setCopyFailed] = useState(false);
+  const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (reset.current) clearTimeout(reset.current);
   }, []);
 
   const copy = async (kind: "config" | "prompt", value: string) => {
+    if (reset.current) clearTimeout(reset.current);
+    setCopyFailed(false);
     try {
       await navigator.clipboard.writeText(value);
       setCopied(kind);
-      window.setTimeout(() => setCopied((current) => (current === kind ? null : current)), 1800);
+      reset.current = setTimeout(() => setCopied(null), 1800);
     } catch {
       setCopied(null);
+      setCopyFailed(true);
     }
   };
 
@@ -52,23 +45,16 @@ export function McpSettingsSection() {
 
   return (
     <div className="space-y-3">
-      {portable && (
-        <div data-testid="mcp-portable-note" className="flex items-start gap-2.5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3">
-          <Warning size={16} weight="duotone" className="mt-0.5 shrink-0 text-amber-300" />
-          <p className="text-xs leading-relaxed text-amber-200">{t("settings.mcp.portableNote")}</p>
-        </div>
-      )}
       <McpToggleRow
-        checked={settings.mcpEnabled && !portable}
+        checked={settings.mcpEnabled}
         label={t("settings.mcp.enabled")}
         description={t("settings.mcp.enabled.desc")}
         enabledLabel={t("settings.integration.enabled")}
         disabledLabel={t("settings.integration.disabled")}
-        disabled={portable}
         onChange={(value) => settings.setSettings({ mcpEnabled: value })}
       />
       <div className="rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg px-4 py-3">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="flex min-w-0 items-center gap-2.5">
             <ShieldCheck size={16} weight="duotone" className="shrink-0 text-repressurizer-accent" />
             <span className="truncate text-sm text-repressurizer-text">{t("settings.mcp.permission")}</span>
@@ -91,12 +77,11 @@ export function McpSettingsSection() {
         </p>
       </div>
       <McpToggleRow
-        checked={settings.apiEnabled && !portable}
+        checked={settings.apiEnabled}
         label={t("settings.mcp.api")}
         description={t("settings.mcp.api.desc")}
         enabledLabel={t("settings.integration.enabled")}
         disabledLabel={t("settings.integration.disabled")}
-        disabled={portable}
         onChange={(value) => settings.setSettings({ apiEnabled: value })}
       />
       <div className="rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg px-4 py-3">
@@ -106,9 +91,10 @@ export function McpSettingsSection() {
         </span>
         <div className="mt-2 space-y-1">
           {["repressurizer-mcp", "repressurizer-cli mcp doctor", "repressurizer-cli api token"].map((command) => (
-            <code key={command} className="block break-all font-mono text-[11px] text-repressurizer-text-muted">{command}</code>
+            <code key={command} className="block break-all font-mono text-xs text-repressurizer-text-muted">{command}</code>
           ))}
         </div>
+        {copyFailed && <p role="alert" className="mt-2 text-xs text-repressurizer-danger">{t("settings.mcp.copyFailed")}</p>}
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"

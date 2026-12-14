@@ -6,13 +6,25 @@ export function localKey(account: string, key: string) {
   return "rp:studio:1:" + encodeURIComponent(account) + ":" + key;
 }
 
-export function useLocal<T>(
-  account: string,
-  key: string,
-  initial: T,
-): [T, Dispatch<SetStateAction<T>>, (() => void) | null] {
+function writeLocal(name: string, raw: string) {
+  localStorage.setItem(name, raw);
+  changes.dispatchEvent(new Event(name));
+}
+
+// History can swap only the exact version reviewed. Keep the original bytes for undo.
+export function swapLocal(account: string, key: string, expected: string, next: string) {
   const name = localKey(account, key);
-  const fallback = useRef(initial);
+  try {
+    if (localStorage.getItem(name) !== expected) return false;
+    writeLocal(name, next);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function useLocalSnapshot(account: string, key: string) {
+  const name = localKey(account, key);
   const listen = useCallback(
     (update: () => void) => {
       changes.addEventListener(name, update);
@@ -32,6 +44,16 @@ export function useLocal<T>(
     }
   }, [name]);
   const raw = useSyncExternalStore(listen, read, read);
+  return { name, raw, read };
+}
+
+export function useLocal<T>(
+  account: string,
+  key: string,
+  initial: T,
+): [T, Dispatch<SetStateAction<T>>, (() => void) | null] {
+  const { name, raw, read } = useLocalSnapshot(account, key);
+  const fallback = useRef(initial);
   const decode = useCallback((src: string | null): { value: T; previous?: T } => {
     if (!src) return { value: fallback.current };
     const valid = (v: unknown) =>
@@ -56,8 +78,7 @@ export function useLocal<T>(
   const write = useCallback(
     (data: { value: T; previous?: T }) => {
       try {
-        localStorage.setItem(name, JSON.stringify(data));
-        changes.dispatchEvent(new Event(name));
+        writeLocal(name, JSON.stringify({ ...data, changedAt: Date.now() }));
       } catch {
         useToastStore.getState().error("Storage unavailable · Salvataggio non riuscito");
       }

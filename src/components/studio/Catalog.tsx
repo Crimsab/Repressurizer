@@ -26,8 +26,8 @@ import "./catalog.css";
 type Tab = GroupKind | "dlc" | "art";
 const labels = (it: boolean) => (en: string, italian: string) => it ? italian : en;
 
-export function Catalog(props: StudioProps) {
-  const [tab, select] = useState<Tab>("series");
+export function Catalog(props: StudioProps & {initialView?:string}) {
+  const [tab, select] = useState<Tab>(props.initialView==="editions"||props.initialView==="dlc"||props.initialView==="art"?props.initialView:"series");
   const tr = labels(props.it);
   const tabs = { series: tr("Franchises", "Serie"), editions: tr("Editions", "Edizioni"),
     dlc: "DLC", art: tr("Artwork", "Immagini") };

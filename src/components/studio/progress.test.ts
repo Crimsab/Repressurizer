@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EMPTY_PLAY_HISTORY, recordPlaytimeObservation } from "../../lib/playHistory";
 import type { OwnedGame } from "../../lib/types";
 import {
-  appointmentMinutes, calendarMonth, challengeProgress, dayKey, formatTime,
+  activityTrend, periodGenres, appointmentMinutes, calendarMonth, challengeProgress, dayKey, formatTime,
   gameDNA, localDate, observedActivity, recommendForMe, replaceItem, wrapped,
   type Appointment, type Challenge,
 } from "./progressModel";
@@ -149,5 +149,35 @@ describe("Wrapped image", () => {
     expect(native.writeTextFile).not.toHaveBeenCalled();
     await exportPoster(canvas, "2024");
     expect(native.writeTextFile).toHaveBeenCalledWith("poster.svg", expect.stringContaining(data), { createNew: true });
+  });
+});
+
+describe("Playtime trends and evidence", () => {
+  it("preserves unknown calendar gaps and distinguishes years from months", () => {
+    expect(activityTrend(activity, "2024-03", 4)).toEqual([
+      { key: "2023-12", minutes: null }, { key: "2024-01", minutes: 90 },
+      { key: "2024-02", minutes: 50 }, { key: "2024-03", minutes: null },
+    ]);
+    expect(activityTrend(activity, "2025", 2)).toEqual([{ key: "2024", minutes: 140 }, { key: "2025", minutes: null }]);
+    expect(activityTrend([{ day: "2024-02-29", id: 1, minutes: 0, kind: "finish" }], "2024", 1)[0].minutes).toBeNull();
+  });
+
+  it("credits each genre once per game and reports playtime with missing data", () => {
+    expect(periodGenres(wrapped(activity, "2024").top, { 1: { genres: [" Puzzle ", "puzzle", "RPG"] } })).toEqual({
+      genres: [{ name: "Puzzle", minutes: 120, exampleId: 1 }, { name: "RPG", minutes: 120, exampleId: 1 }], missing: 20,
+    });
+  });
+
+  it("uses a real reference game, matches within fields and avoids placeholders and invalid totals", () => {
+    const library = { 1: game(1, 90), 2: game(2), 3: game(3), 4: { ...game(4), name: "App 4" },
+      5: game(5, Infinity), 6: { ...game(6, 70), is_collection_only: true } };
+    const meta = { 1: { genres: ["Action", "action"], tags: ["Tactics"] }, 2: { genres: ["ACTION"] },
+      3: { genres: ["Tactics"] }, 4: { genres: ["Action"] } };
+    expect(gameDNA(library, meta, {})).toMatchObject({ considered: 1, withGenre: 1, minutes: 90 });
+    expect(recommendForMe(library, meta, {})).toMatchObject([{ game: library[2], example: library[1], reasons: ["Action"] }]);
+  });
+
+  it("rejects inconsistent session totals", () => {
+    expect(observedActivity(games, [{ ...jan.sessions[0], currentPlaytime: 1 }], [])).toEqual([]);
   });
 });

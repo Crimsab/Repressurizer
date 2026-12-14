@@ -5,6 +5,7 @@ import { editable } from "./arrange";
 
 type Change =
   | { kind: "add" | "remove"; target: SteamCollection; ids: number[] }
+  | { kind: "rules"; additions: { target: SteamCollection; ids: number[] }[] }
   | { kind: "create"; name: string; ids: number[] }
   | { kind: "merge"; source: SteamCollection; target: SteamCollection }
   | { kind: "deleteEmpty"; targets: SteamCollection[] };
@@ -34,6 +35,20 @@ export function preview(change: Change): Review | null {
       if (editable(c)) available.add(c);
     }
   }
+  if (change.kind === "rules") {
+    const ids = new Set<number>();
+    const additions = [];
+    for (const { target, ids: candidates } of change.additions) {
+      // Reject a repeated target or stale proposal as a whole, before staging.
+      if (!available.delete(target)) return null;
+      const blocked = new Set([...target.added, ...target.removed]);
+      const unique = [...new Set(candidates)];
+      if (!unique.length || unique.some(id => !Number.isSafeInteger(id) || id <= 0 || blocked.has(id))) return null;
+      for (const id of unique) ids.add(id);
+      additions.push({ target, ids: unique });
+    }
+    return ids.size ? { operation, change: { kind: "rules", additions }, ids: [...ids] } : null;
+  }
   if (change.kind === "deleteEmpty") {
     if (!change.targets.length || change.targets.some(c => !available.has(c) || c.added.length)) return null;
     return { operation, change, ids: [] };
@@ -62,6 +77,18 @@ export function stage({ operation, change, ids }: Review) {
   if (!current(operation)) return null;
   const store = useCategoryStore.getState();
   switch (change.kind) {
+    case "rules": {
+      const byTarget = new Map(change.additions.map(a => [a.target, a.ids]));
+      store.applyImportedCollections(operation.collections.map(c => {
+        const extra = byTarget.get(c);
+        return extra ? { ...c, added: [...c.added, ...extra] } : c;
+      }), "autocat");
+      // The import action resets the sidebar. This batch only adds memberships,
+      // so every previously selected collection still exists.
+      if (store.activeCategory !== "all") store.setActiveCategory(store.activeCategory);
+      if (store.selectedCategoryKeys.length) store.setSelectedCategoryKeys(store.selectedCategoryKeys);
+      break;
+    }
     case "add": store.addGamesToCategory(change.target.key, ids); break;
     case "create": store.addCategoryWithGames(change.name, ids); break;
     case "remove": store.removeGamesFromCategory(change.target.key, ids); break;

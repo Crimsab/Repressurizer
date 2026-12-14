@@ -8,9 +8,11 @@ import {
   MagicWand,
   Stack,
   Rows,
+  ClockCounterClockwise,
 } from "@phosphor-icons/react";
 
 export const libraryTools = [
+  ["history", ClockCounterClockwise, "Cronologia modifiche", "Change history"],
   ["shelves", Rows, "Scaffali", "Shelves"],
   ["lists", Stack, "Cartelle e collezioni dinamiche", "Folders & smart collections"],
   ["examples", MagicWand, "AutoCat da esempi", "AutoCat from examples"],
@@ -22,6 +24,22 @@ export const libraryTools = [
   ["controller", GameController, "Modalità controller Steam Deck", "Steam Deck controller mode"],
 ] as const;
 export type LibraryToolId = (typeof libraryTools)[number][0];
-export function openLibraryTool(id: LibraryToolId, seed = "") {
+export function openLibraryTool(id: LibraryToolId, seed?: string) {
   window.dispatchEvent(new CustomEvent("repressurizer-library-tool", { detail: { id, seed } }));
+}
+
+// An explicit search for a sub-page should land there directly.
+export function toolDestination(id: string, query: string) {
+  const q = query.toLowerCase();
+  if (id === "progress") {
+    if (/wrapped|riepilog/.test(q)) return "wrapped";
+    if (/calendar|agenda/.test(q)) return "calendar";
+    if (/sfid|challeng/.test(q)) return "challenges";
+  }
+  if (id === "catalog") {
+    if (/edizion|edition/.test(q)) return "editions";
+    if (/dlc/.test(q)) return "dlc";
+    if (/immagin|artwork|copertin/.test(q)) return "art";
+  }
+  return undefined;
 }

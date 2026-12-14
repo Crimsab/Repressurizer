@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import { ArrowCounterClockwise, ArrowLeft, GameController, X } from "@phosphor-icons/react";
+import { useT } from "../../lib/i18n";
 import { open } from "@tauri-apps/plugin-shell";
 import { useGameStore } from "../../stores/gameStore";
 import { useCategoryStore } from "../../stores/categoryStore";
@@ -11,6 +12,7 @@ import { libraryTools, openLibraryTool, type LibraryToolId } from "./libraryTool
 import type { StudioProps } from "./types";
 import "./studio.css";
 
+const History = lazy(() => import("./History").then((m) => ({ default: m.History })));
 const Organize = lazy(() => import("./Organize").then((m) => ({ default: m.Organize })));
 const Catalog = lazy(() => import("./Catalog").then((m) => ({ default: m.Catalog })));
 const Progress = lazy(() => import("./Progress").then((m) => ({ default: m.Progress })));
@@ -35,8 +37,9 @@ export default function LibraryTool({ id, seed, onClose }: Props) {
   const dirty = useCategoryStore((s) => s.dirty && s._history.length > 0);
   const [picked, onGame] = useState(0);
   const selected = useGameStore((s) => s.games[picked]);
-  const [, Icon, italian, english] = libraryTools.find(([key]) => key === id)!;
-  const title = it ? italian : english;
+  const [, Icon] = libraryTools.find(([key]) => key === id)!;
+  const t = useT();
+  const title = t(`library.${id}`);
   const props: StudioProps = {
     account,
     it,
@@ -140,18 +143,18 @@ export default function LibraryTool({ id, seed, onClose }: Props) {
               </div>
               <div className="rp-studio rp-integrated" key={account}>
                 <Suspense fallback={loading}>
-                  {id === "lists" ? (
+                  {id === "history" ? <History {...props} /> : id === "lists" ? (
                     <Collections {...props} seed={seed} />
                   ) : id === "examples" || id === "doctor" ? (
                     <Organize {...props} initialDoctor={id === "doctor"} />
                   ) : id === "catalog" ? (
-                    <Catalog {...props} />
+                    <Catalog {...props} initialView={seed} />
                   ) : id === "progress" ? (
-                    <Progress {...props} />
+                    <Progress {...props} initialView={seed} />
                   ) : id === "transfer" ? (
                     <Transfers {...props} />
                   ) : (
-                    <SaveVault {...props} />
+                    <SaveVault {...props} initialGameId={seed ? Number(seed) : undefined} />
                   )}
                 </Suspense>
               </div>

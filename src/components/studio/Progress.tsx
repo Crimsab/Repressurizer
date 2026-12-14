@@ -12,7 +12,7 @@ import { Cover } from "./Cover";
 import type { StudioProps } from "./types";
 import { useLocal } from "./useLocal";
 import {
-  appointmentMinutes, calendarMonth, challengeProgress, dayKey, formatTime,
+  activityTrend, periodGenres, appointmentMinutes, calendarMonth, challengeProgress, dayKey, formatTime,
   gameDNA, localDate, observedActivity, recommendForMe, replaceItem, wrapped,
   type Activity, type Affinity, type Appointment, type Challenge,
 } from "./progressModel";
@@ -25,14 +25,16 @@ const language = (it: boolean) => it ? "it-IT" : "en-US";
 const translate = (it: boolean) => (en: string, itText: string) => it ? itText : en;
 const shortDate = (day: string, it: boolean) => localDate(day).toLocaleDateString(language(it), { dateStyle: "medium" });
 
-export function Progress(props: StudioProps) {
+type ProgressProps = StudioProps & {initialView?: string};
+export function Progress(props: ProgressProps) {
   return <ProgressTabs key={props.account} {...props} />;
 }
 
-function ProgressTabs(props: StudioProps) {
+function ProgressTabs(props: ProgressProps) {
   const tr = translate(props.it);
-  const [view, setView] = useState<View>("dna");
+  const [view, setView] = useState<View>(props.initialView==="wrapped"||props.initialView==="challenges"||props.initialView==="calendar"?props.initialView:"dna");
   const [selected, setSelected] = useState(() => dayKey(new Date()));
+  const [recap, setRecap] = useState("");
   const games = useGameStore(s => s.games);
   const sessions = usePlayHistoryStore(s => s.data.sessions);
   const events = useDiaryStore(s => s.statusEvents);
@@ -48,8 +50,8 @@ function ProgressTabs(props: StudioProps) {
       {(Object.keys(tabs) as View[]).map(key =>
         <button key={key} aria-pressed={view === key} onClick={() => setView(key)}>{tabs[key]}</button>)}
     </div>
-    {view === "dna" && <DNA {...props} />}
-    {view === "wrapped" && <Wrapped {...shared} />}
+    {view === "dna" && <DNA {...shared} open={period => { setRecap(period); setView("wrapped"); }} />}
+    {view === "wrapped" && <Wrapped {...shared} initial={recap} />}
     {view === "challenges" && <Challenges {...shared} goals={goals} undo={undoGoal}
       change={(goal, remove) => setGoals(prev => replaceItem(prev, goal, remove))}
       showDay={day => { setSelected(day); setView("calendar"); }} />}
@@ -79,14 +81,52 @@ function Ranking({ labels, title, it }: { labels: Affinity[]; title: string; it:
         {label.ratings > 0 && <span title={tr("Average rating", "Voto medio")}>{format.format(label.totalRating / label.ratings)}/10</span>}
         <span>{formatTime(label.minutes, it)}</span>
       </div>
+      <span className="rp-muted">{label.example.name}</span>
       <div className="rp-pg-meter" aria-hidden="true"><div style={{ width: (100 * label.weight / labels[0].weight) + "%" }} /></div>
     </div>)}
   </div>;
 }
 
-function DNA({ it, onGame }: StudioProps) {
+function periodTitle(key: string, it: boolean) {
+  return key.length === 4 ? key : localDate(key + "-01").toLocaleDateString(language(it), { month: "long", year: "numeric" });
+}
+
+function PeriodTabs({ yearly, change, it }: { yearly: boolean; change: (year: boolean) => void; it: boolean }) {
   const tr = translate(it);
-  const games = useGameStore(s => s.games);
+  return <div className="rp-tabs">
+    {[false, true].map(y => <button key={String(y)} aria-pressed={yearly === y} onClick={() => change(y)}>
+      {y ? tr("Yearly", "Annuale") : tr("Monthly", "Mensile")}
+    </button>)}
+  </div>;
+}
+
+function Trend({ activity, it, open }: { activity: Activity[]; it: boolean; open: (key: string) => void }) {
+  const tr = translate(it);
+  const [yearly, setYearly] = useState(false);
+  const last = activity.reduce((latest, a) => a.minutes && a.day > latest ? a.day : latest, "");
+  const end = last.slice(0, yearly ? 4 : 7);
+  const rows = useMemo(() => end ? activityTrend(activity, end) : [], [activity, end]);
+  const peak = Math.max(1, ...rows.map(row => row.minutes ?? 0));
+  if (!rows.length) return <p className="rp-muted">{tr(
+    "Only lifetime totals are available. Refresh the library after playing to track changes.",
+    "Sono disponibili solo i totali. Aggiorna la libreria dopo aver giocato per seguire l’andamento."
+  )}</p>;
+  return <section className="rp-panel rp-stack">
+    <div className="rp-row">
+      <h3 className="rp-title rp-grow">{tr("Recorded playtime", "Tempo registrato")}</h3>
+      <PeriodTabs it={it} yearly={yearly} change={setYearly} />
+    </div>
+    <div className="rp-pg-trend">{rows.map(({ key, minutes }) =>
+      <button key={key} disabled={!minutes} onClick={() => open(key)}>
+        <span>{periodTitle(key, it)}</span>
+        <span className="rp-pg-track" aria-hidden="true"><span style={{ width: (100 * (minutes ?? 0) / peak) + "%" }} /></span>
+        <span>{minutes ? formatTime(minutes, it) : tr("No data", "Nessun dato")}</span>
+      </button>)}</div>
+  </section>;
+}
+
+function DNA({ it, onGame, games, activity, open }: HistoryProps & { open: (key: string) => void }) {
+  const tr = translate(it);
   const details = useGameStore(s => s.details);
   const reviews = useReviewStore(s => s.reviews);
   const statuses = useStatusStore(s => s.statuses);
@@ -103,6 +143,7 @@ function DNA({ it, onGame }: StudioProps) {
     <section className="rp-panel rp-stack">
       <div className="rp-row rp-pg-facts">
         <strong>{formatTime(dna.minutes, it)}</strong>
+        <span>{tr("Lifetime playtime", "Tempo totale")}</span>
         <span>{tr("Games played", "Giochi avviati")} {fmt.format(dna.played.length)}</span>
         {dna.rating != null && <span>{tr("Average rating", "Voto medio")} {fmt.format(dna.rating)}/10</span>}
         <span className="rp-muted">{tr("Ratings", "Voti")} {fmt.format(dna.rated)}</span>
@@ -113,11 +154,12 @@ function DNA({ it, onGame }: StudioProps) {
           <Ranking labels={dna.tags} title={tr("Favorite tags", "Tag preferiti")} it={it} />
         </div>
         <p className="rp-muted">{tr(
-          "Affinity uses playtime and your ratings. A game can appear under several labels.",
-          "L’affinità dipende dal tempo di gioco e dai tuoi voti. Un gioco può avere più generi e tag."
-        )}</p>
+          "High ratings boost affinity. Each extra hour counts a little less. Each row names the game that contributed most.",
+          "I voti alti aumentano l’affinità. Ogni ora in più pesa un po’ meno. Per ogni voce vedi il gioco che ha inciso di più."
+        )} {tr("Games with genre data", "Giochi con genere noto")} {fmt.format(dna.withGenre)} / {fmt.format(dna.considered)}.</p>
       </> : <p className="rp-muted">{tr("No genre or tag data for these games.", "Generi e tag non disponibili per questi giochi.")}</p>}
     </section>
+    <Trend activity={activity} it={it} open={open} />
     <div className="rp-columns">
       {!!dna.played.length && <section className="rp-panel rp-stack">
         <h3 className="rp-title">{tr("Most played", "Più giocati")}</h3>
@@ -126,27 +168,31 @@ function DNA({ it, onGame }: StudioProps) {
       </section>}
       {!!dna.tagged && <section className="rp-panel rp-stack">
         <h3 className="rp-title">{tr("Backlog matches", "Dal tuo backlog")}</h3>
-        {suggestions.length ? <div className="rp-list">{suggestions.map(({ game, reasons }) =>
-          <GameRow key={game.appid} game={game} onGame={onGame}>{reasons.slice(0, 2).join(", ")}</GameRow>)}</div> :
+        {suggestions.length ? <div className="rp-list">{suggestions.map(({ game, reasons, example }) =>
+          <GameRow key={game.appid} game={game} onGame={onGame}>
+            {reasons[0]} {tr("like", "come in")} {example.name}
+            {reasons.length > 1 && <><br />{tr("Also", "Anche")} {reasons.slice(1).join(", ")}</>}
+          </GameRow>)}</div> :
           <p className="rp-muted">{tr("No unplayed games match yet.", "Nessuna corrispondenza tra i giochi da iniziare.")}</p>}
       </section>}
     </div>
   </>;
 }
 
-function Wrapped({ activity, games, it, demo, onGame }: HistoryProps) {
+function Wrapped({ activity, games, it, demo, onGame, initial }: HistoryProps & { initial: string }) {
   const tr = translate(it);
-  const [yearly, setYearly] = useState(false);
-  const [selected, setSelected] = useState("");
+  const details = useGameStore(s => s.details);
+  const [yearly, setYearly] = useState(initial.length === 4);
+  const [selected, setSelected] = useState(initial);
   const [ready, setReady] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const periods = useMemo(() => [...new Set(activity.filter(a => a.minutes > 0)
     .map(a => a.day.slice(0, yearly ? 4 : 7)))].sort().reverse(), [activity, yearly]);
   const period = periods.find(key => key.startsWith(selected) || selected.startsWith(key)) ?? periods[0];
   const summary = useMemo(() => period ? wrapped(activity, period) : null, [activity, period]);
-  const format = (key: string) => key.length === 4 ? key :
-    localDate(key + "-01").toLocaleDateString(language(it), { month: "long", year: "numeric" });
-  const title = period ? format(period) : "";
+  const breakdown = useMemo(() => periodGenres(summary?.top ?? [], details), [summary, details]);
+  const previous = useMemo(() => period ? activityTrend(activity, period, 2)[0] : null, [activity, period]);
+  const title = period ? periodTitle(period, it) : "";
   useEffect(() => {
     setReady(Boolean(canvas.current && summary && drawPoster(canvas.current, summary, games, title, it, demo)));
   }, [summary, games, title, it, demo]);
@@ -154,6 +200,10 @@ function Wrapped({ activity, games, it, demo, onGame }: HistoryProps) {
     "No recorded playtime changes yet. Refresh your library after playing to start your first recap.",
     "Nessuna variazione di tempo registrata. Aggiorna la libreria dopo aver giocato per il primo riepilogo."
   )}</p>;
+  const delta = previous?.minutes ? summary.minutes - previous.minutes : null;
+  const binLabel = (index: number) => yearly ? periodTitle(period + "-" + String(index + 1).padStart(2, "0"), it)
+    : shortDate(period + "-" + String(index + 1).padStart(2, "0"), it);
+  const peak = Math.max(...summary.bins);
   const download = async () => {
     if (!canvas.current) return;
     try {
@@ -164,15 +214,12 @@ function Wrapped({ activity, games, it, demo, onGame }: HistoryProps) {
   };
   return <div className="rp-stack">
     <div className="rp-row">
-      <div className="rp-tabs">
-        {[false, true].map(y => <button key={String(y)} aria-pressed={yearly === y}
-          onClick={() => { setSelected(period); setYearly(y); }}>
-          {y ? tr("Yearly", "Annuale") : tr("Monthly", "Mensile")}
-        </button>)}
-      </div>
-      <select aria-label={tr("Period", "Periodo")} className="rp-field" value={period} onChange={e => setSelected(e.target.value)}>
-        {periods.map(key => <option value={key} key={key}>{format(key)}</option>)}
-      </select>
+      <PeriodTabs it={it} yearly={yearly} change={y => { setSelected(period); setYearly(y); }} />
+      <label className="rp-row">{tr("Period", "Periodo")}
+        <select className="rp-field" value={period} onChange={e => setSelected(e.target.value)}>
+          {periods.map(key => <option value={key} key={key}>{periodTitle(key, it)}</option>)}
+        </select>
+      </label>
       <button className="rp-action rp-end" onClick={download} disabled={!ready}>
         {tr("Save image", "Salva immagine")} ({isTauri() ? "SVG" : "PNG"})
       </button>
@@ -184,16 +231,39 @@ function Wrapped({ activity, games, it, demo, onGame }: HistoryProps) {
         <h3 className="rp-title">{title}</h3>
         <div className="rp-row">
           <strong>{formatTime(summary.minutes, it)}</strong>
-          <span>{tr("Active days", "Giorni di gioco")} {summary.days}</span>
+          <span>{tr("Days recorded", "Giorni registrati")} {summary.days}</span>
           <span>{tr("First plays", "Primi avvii")} {summary.started}</span>
         </div>
+        {previous && <div className="rp-row">
+          {delta == null ? <span className="rp-muted">{tr("No data for", "Nessun dato per")} {periodTitle(previous.key, it)}</span> :
+            <span>{delta === 0 ? tr("Same time as", "Stesso tempo di") :
+              (delta > 0 ? "+" : "−") + formatTime(Math.abs(delta), it) + tr(" compared with", " rispetto a")} {periodTitle(previous.key, it)}</span>}
+          {dayKey(new Date()).startsWith(period) && <span className="rp-muted">{tr("Period in progress", "Periodo in corso")}</span>}
+        </div>}
+        <details>
+          <summary>{tr("Peak", "Picco")} {binLabel(summary.bins.indexOf(peak))}, {formatTime(peak, it)}</summary>
+          <div className="rp-pg-trend rp-pg-scroll">{summary.bins.map((minutes, index) =>
+            <div key={index}><span>{binLabel(index)}</span>
+              <span className="rp-pg-track" aria-hidden="true"><span style={{ width: (100 * minutes / peak) + "%" }} /></span>
+              <span>{minutes ? formatTime(minutes, it) : tr("No data", "Nessun dato")}</span>
+            </div>)}</div>
+        </details>
+        {breakdown.genres.length > 0 && <div>
+          <h3 className="rp-title">{tr("Genres by playtime", "Generi per tempo di gioco")}</h3>
+          {breakdown.genres.slice(0, 3).map(g => <div key={g.name} className="rp-row">
+            <strong>{g.name}</strong><span className="rp-muted">{games[g.exampleId].name}</span>
+            <span className="rp-end">{formatTime(g.minutes, it)}</span>
+          </div>)}
+          <p className="rp-muted">{tr("Each game counts toward all its genres.", "Ogni gioco conta per tutti i suoi generi.")}</p>
+        </div>}
+        {!!breakdown.missing && <span className="rp-muted">{tr("Unknown genre", "Genere sconosciuto")} {formatTime(breakdown.missing, it)}</span>}
         <div className="rp-list rp-pg-scroll">{summary.top.map(([id, minutes]) =>
           <GameRow key={id} game={games[id]} onGame={onGame}>{formatTime(minutes, it)}</GameRow>)}</div>
         {!!summary.finished.length && <div>
           <h3 className="rp-title">{tr("Finished in Diary", "Finiti nel diario")}</h3>
           {summary.finished.map(id => <button key={id} className="rp-button" onClick={() => onGame(id)}>{games[id].name}</button>)}
         </div>}
-        <p className="rp-muted">{tr("Playtime comes from changes recorded between library refreshes.", "Il tempo di gioco deriva dalle variazioni registrate tra gli aggiornamenti della libreria.")}</p>
+        <p className="rp-muted">{tr("Time between refreshes is grouped by last play date or refresh date.", "I minuti tra due aggiornamenti sono attribuiti alla data dell’ultima partita o dell’aggiornamento.")}</p>
       </section>
     </div>
   </div>;

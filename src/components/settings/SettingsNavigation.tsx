@@ -59,7 +59,7 @@ export function SettingsNavigation({
 
   return (
     <nav
-      className="hidden w-48 shrink-0 border-r border-repressurizer-border bg-repressurizer-bg/35 p-3 md:block"
+      className="hidden w-48 shrink-0 overflow-y-auto border-r border-repressurizer-border bg-repressurizer-bg/35 p-3 md:block"
       aria-label={t("settings.sections")}
     >
       <div className="space-y-1">
@@ -110,10 +110,10 @@ function SettingsNavButton({
       onClick={onClick}
       aria-current={active ? "page" : undefined}
       data-active={active ? "true" : "false"}
-      className={`${base} ${state}`}
+      className={`focus-ring ${base} ${state}`}
     >
       <span className={`shrink-0 ${iconState}`}>{item.icon}</span>
-      <span className="truncate">{item.label}</span>
+      <span className="min-w-0 break-words">{item.label}</span>
       {showMatch && (
         <span className="ml-auto rounded-full bg-repressurizer-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-repressurizer-accent tabular-nums">
           {matchCount}

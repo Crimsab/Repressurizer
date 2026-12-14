@@ -4,7 +4,7 @@ import { useVirtualLibrary } from "./useVirtualLibrary";
 import { lazy, Suspense, useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { useGameStore, type SortBy } from "../../stores/gameStore";
 import { useDiaryStore } from "../../stores/diaryStore";
-import { getDiaryStatus, type DiaryViewStatus } from "../diary/diaryShared";
+import { createLibraryFilter } from "./libraryFilter";
 import { useCategoryStore } from "../../stores/categoryStore";
 import { useStatusStore, STATUS_META } from "../../stores/statusStore";
 import { useTagsStore } from "../../stores/tagsStore";
@@ -17,12 +17,14 @@ import { protonDbBadgeClasses, protonDbTierLabel } from "../../lib/protondb";
 import { useFamilyStore } from "../../stores/familyStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { MAX_FAIL_RUNS, useFailedGamesStore } from "../../stores/failedGamesStore";
-import { matchesSavedAdvancedFilter, useAdvancedFilterStore } from "../../stores/advancedFilterStore";
+import { useAdvancedFilterStore } from "../../stores/advancedFilterStore";
 import { GameCard } from "./GameCard";
+import { GameQuickActions, useGameLabels } from "./GameQuickActions";
+import { Tooltip } from "../ui/Tooltip";
 import type { OwnedGame } from "../../lib/types";
-import { useT, type TranslationKey } from "../../lib/i18n";
+import { useT } from "../../lib/i18n";
 import { MagnifyingGlass, FolderOpen, Clock, UsersThree } from "@phosphor-icons/react";
-import { extractReleaseYear, parseSearchQuery, matchesFilter } from "../../lib/search";
+import { extractReleaseYear, parseSearchQuery } from "../../lib/search";
 import { possibleDuplicateAppIds } from "../../lib/gameIdentity";
 import { scoreForRating, steamReviewTone } from "../../lib/steamRatings";
 import { compactNumber, fullNumber, STEAM_REVIEW_TONE_CLASS } from "../../lib/steamReviewDisplay";
@@ -146,177 +148,17 @@ export function GameGrid() {
   };
 
   const filteredGames = useMemo(() => {
-    let gameList: OwnedGame[] = Object.values(games);
-
-    // Exclude hidden games from "All" view
-    const hiddenCol = collections.find((c) => c.id === "hidden");
-    const hiddenIds = hiddenCol ? new Set(hiddenCol.added) : new Set<number>();
-
-    if (activeCategory === "uncategorized") {
-      const categorized = new Set(collections.flatMap((c) => c.added));
-      gameList = gameList.filter((g) => !categorized.has(g.appid) && !hiddenIds.has(g.appid));
-    } else if (activeCategory === "backlog") {
-      gameList = gameList.filter((g) => g.playtime_forever === 0 && !hiddenIds.has(g.appid));
-    } else if (activeCategory === "recently-played") {
-      const cutoff = Math.floor(Date.now() / 1000) - 30 * 24 * 60 * 60;
-      gameList = gameList.filter((g) => g.rtime_last_played > cutoff && !hiddenIds.has(g.appid));
-    } else if (activeCategory === "steam-family") {
-      gameList = gameList.filter((g) => {
-        const familyApp = familyApps[g.appid];
-        return !!familyApp && familyApp.is_family_shared && familyApp.exclude_reason === 0 && !hiddenIds.has(g.appid);
-      });
-    } else if (activeCategory === "hidden") {
-      gameList = gameList.filter((g) => hiddenIds.has(g.appid));
-    } else if (activeCategory && activeCategory !== "all") {
-      const col = collections.find((c) => c.key === activeCategory);
-      if (col) {
-        const appIds = new Set(col.added);
-        gameList = gameList.filter((g) => appIds.has(g.appid));
-      }
-    } else {
-      // "all" — exclude hidden
-      gameList = gameList.filter((g) => !hiddenIds.has(g.appid));
-    }
-
-    if (hideCollectionOnlyGames && !filters.onlyCollectionOnly) {
-      gameList = gameList.filter((g) => !g.is_collection_only);
-    }
-
-    if (installedLibraryReady && filters.installation !== "all") {
-      const wantInstalled = filters.installation === "installed";
-      gameList = gameList.filter((g) => installedAppIdSet.has(g.appid) === wantInstalled);
-    }
-
-    if (searchFilter) {
-      const diaryStatuses: Record<number, DiaryViewStatus> = {};
-      if (diaryEntries) {
-        const removed = new Set(removedFromDiary);
-        for (const game of gameList) {
-          if (hiddenIds.has(game.appid) || removed.has(game.appid)) continue;
-          diaryStatuses[game.appid] = getDiaryStatus(game, statuses[game.appid] ?? "none", diaryEntries[game.appid]);
-        }
-      }
-      const context = {
-        hltbData,
-        hltbTimeMode,
-        achievements: achievementSummaries,
-        familyApps,
-        duplicateAppIds,
-        delistedAppIds,
-        protonDb: protonDbSummaries,
-        installedAppIds: installedLibraryReady ? installedAppIdSet : undefined,
-        diaryStatuses,
-      };
-      gameList = gameList.filter((g) =>
-        matchesFilter(g, details[g.appid], statuses, allGameTags, reviews, searchFilter, context)
-      );
-    }
-
-    // Playtime filters
-    if (filters.onlyUnplayed) {
-      gameList = gameList.filter((g) => g.playtime_forever === 0);
-    } else {
-      if (filters.minHours !== null) {
-        gameList = gameList.filter((g) => g.playtime_forever / 60 >= filters.minHours!);
-      }
-      if (filters.maxHours !== null) {
-        gameList = gameList.filter((g) => g.playtime_forever / 60 <= filters.maxHours!);
-      }
-    }
-
-    // Status filter
-    if (filters.statuses.length > 0) {
-      gameList = gameList.filter((g) => {
-        const s = statuses[g.appid] ?? "none";
-        return filters.statuses.includes(s as "playing" | "beaten" | "completed" | "abandoned");
-      });
-    }
-
-    // Tag filter
-    if (filters.tagFilter.length > 0) {
-      gameList = gameList.filter((g) => {
-        const gameTags = allGameTags[g.appid] ?? [];
-        return filters.tagFilter.every((t) => gameTags.includes(t));
-      });
-    }
-
-    // HLTB duration filter
-    if (filters.minHltbHours !== null || filters.maxHltbHours !== null) {
-      gameList = gameList.filter((g) => {
-        const hours = getHltbHours(hltbData[g.appid], hltbTimeMode);
-        if (hours == null) return false; // exclude games without HLTB data when filter is active
-        if (filters.minHltbHours !== null && hours < filters.minHltbHours) return false;
-        if (filters.maxHltbHours !== null && hours > filters.maxHltbHours) return false;
-        return true;
-      });
-    }
-
-    if (filters.minReleaseYear !== null || filters.maxReleaseYear !== null) {
-      gameList = gameList.filter((g) => {
-        const year = extractReleaseYear(bestAvailableReleaseDate(details[g.appid]));
-        if (year == null) return false;
-        if (filters.minReleaseYear !== null && year < filters.minReleaseYear) return false;
-        if (filters.maxReleaseYear !== null && year > filters.maxReleaseYear) return false;
-        return true;
-      });
-    }
-
-    if (filters.platforms.length > 0) {
-      gameList = gameList.filter((g) => {
-        const platforms = details[g.appid]?.platforms;
-        return !!platforms && filters.platforms.some((platform) => platforms[platform]);
-      });
-    }
-
-    if (filters.minMetacritic !== null || filters.maxMetacritic !== null) {
-      gameList = gameList.filter((g) => {
-        const score = details[g.appid]?.metacritic_score ?? null;
-        if (score == null) return false;
-        if (filters.minMetacritic !== null && score < filters.minMetacritic) return false;
-        if (filters.maxMetacritic !== null && score > filters.maxMetacritic) return false;
-        return true;
-      });
-    }
-
-    if (filters.minAchievementPct !== null || filters.maxAchievementPct !== null) {
-      gameList = gameList.filter((g) => {
-        const summary = achievementSummaries[g.appid];
-        if (!summary || summary.total <= 0) return false;
-        const pct = (summary.achieved / summary.total) * 100;
-        if (filters.minAchievementPct !== null && pct < filters.minAchievementPct) return false;
-        if (filters.maxAchievementPct !== null && pct > filters.maxAchievementPct) return false;
-        return true;
-      });
-    }
-
-    if (filters.onlyFamilyShared) {
-      gameList = gameList.filter((g) => {
-        const familyApp = familyApps[g.appid];
-        return !!familyApp && familyApp.is_family_shared && familyApp.exclude_reason === 0;
-      });
-    }
-
-    if (filters.onlyPossibleDuplicates) {
-      gameList = gameList.filter((g) => duplicateAppIds.has(g.appid));
-    }
-
-    if (filters.onlyMissingDetails) {
-      gameList = gameList.filter((g) => !details[g.appid]);
-    }
-
-    if (filters.onlyDelisted) {
-      gameList = gameList.filter((g) => delistedAppIds.has(g.appid));
-    }
-
-    if (filters.onlyCollectionOnly) {
-      gameList = gameList.filter((g) => g.is_collection_only);
-    }
-
-    if (activeAdvancedFilter) {
-      gameList = gameList.filter((g) =>
-        matchesSavedAdvancedFilter(g.appid, activeAdvancedFilter, collections)
-      );
-    }
+    const { inScope, accepts, match } = createLibraryFilter({
+      collections, details, statuses, tags: allGameTags, reviews, diaryEntries, removedFromDiary,
+      hltbData, achievements: achievementSummaries, familyApps, duplicateAppIds, delistedAppIds,
+      protonDb: protonDbSummaries, installedAppIds: installedLibraryReady ? installedAppIdSet : undefined,
+    }, {
+      category: activeCategory, filters, advanced: activeAdvancedFilter, hideCollectionOnlyGames, hltbTimeMode,
+      missingPreset: activeAdvancedFilter ? undefined : activeAdvancedFilterId ?? undefined,
+    });
+    const gameList = Object.values(games).filter((game) =>
+      inScope(game) && accepts(game) && (!searchFilter || match(game, searchFilter))
+    );
 
     const STATUS_ORDER: Record<string, number> = {
       playing: 0, completed: 1, beaten: 2, abandoned: 3, none: 4,
@@ -392,7 +234,7 @@ export function GameGrid() {
     });
 
     return gameList;
-  }, [games, activeCategory, collections, familyApps, searchFilter, diaryEntries, removedFromDiary, sortBy, sortAsc, filters, activeAdvancedFilter, statuses, allGameTags, hltbData, hltbTimeMode, achievementSummaries, details, reviews, steamRatings, protonDbSummaries, hideCollectionOnlyGames, currency, storeCountryCode, duplicateAppIds, delistedAppIds, installedLibraryReady, installedAppIdSet]);
+  }, [games, activeCategory, collections, familyApps, searchFilter, diaryEntries, removedFromDiary, sortBy, sortAsc, filters, activeAdvancedFilter, activeAdvancedFilterId, statuses, allGameTags, hltbData, hltbTimeMode, achievementSummaries, details, reviews, steamRatings, protonDbSummaries, hideCollectionOnlyGames, currency, storeCountryCode, duplicateAppIds, delistedAppIds, installedLibraryReady, installedAppIdSet]);
 
   const orderedIds = useMemo(() => filteredGames.map((g) => g.appid), [filteredGames]);
 
@@ -433,22 +275,31 @@ export function GameGrid() {
   return (
     <>
       {viewMode === "list" ? (
-        <>
-        <GameListHeader />
-        <div ref={virtual.containerRef} data-virtual-library={virtual.isVirtual || undefined} style={virtual.style} role="listbox" aria-multiselectable="true" aria-label={t("games.libraryLabel")} className="space-y-0.5" onClick={handleBackgroundClick}>
-          {visibleGames.map((game) => (
-            <GameListRow
-              key={game.appid}
-              game={game}
-              onContextMenu={handleContextMenu}
-              onDoubleClick={handleDoubleClick}
-              onIntent={preloadGameDetailPage}
-              onSelectionClick={handleSelectionClick}
-              isPossibleDuplicate={duplicateAppIds.has(game.appid)}
-            />
-          ))}
+        <div className="@container">
+          <GameListHeader />
+          <div
+            ref={virtual.containerRef}
+            data-virtual-library={virtual.isVirtual || undefined}
+            style={virtual.style}
+            role="listbox"
+            aria-multiselectable="true"
+            aria-label={t("games.libraryLabel")}
+            className="grid"
+            onClick={handleBackgroundClick}
+          >
+            {visibleGames.map((game) => (
+              <GameListRow
+                key={game.appid}
+                game={game}
+                onContextMenu={handleContextMenu}
+                onDoubleClick={handleDoubleClick}
+                onIntent={preloadGameDetailPage}
+                onSelectionClick={handleSelectionClick}
+                isPossibleDuplicate={duplicateAppIds.has(game.appid)}
+              />
+            ))}
+          </div>
         </div>
-        </>
       ) : (
         <div
           ref={virtual.containerRef}
@@ -457,12 +308,14 @@ export function GameGrid() {
           role="listbox"
           aria-multiselectable="true"
           aria-label={t("games.libraryLabel")}
-          className="game-grid grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3"
+          className="game-grid grid"
           onClick={handleBackgroundClick}
         >
           {visibleGames.map((game) => (
             <GameCard
               key={game.appid}
+              compact={virtual.compact}
+              infoHeight={virtual.infoHeight}
               game={game}
               onContextMenu={handleContextMenu}
               onDoubleClick={handleDoubleClick}
@@ -499,14 +352,14 @@ export function GameGrid() {
 }
 
 
+// Use the library width, since a resizable sidebar also takes up window space.
 const LIST_COLUMNS = {
-  reviews: "hidden w-40 shrink-0 md:block",
-  reviewCount: "hidden w-24 shrink-0 text-right lg:block",
-  hltb: "hidden w-20 shrink-0 text-right sm:block",
-  playtime: "w-24 shrink-0 text-right",
-  collections: "flex w-[26%] min-w-0 shrink-0 gap-1 overflow-hidden sm:w-[24%]",
+  reviews: "hidden w-36 shrink-0 @[680px]:block @[960px]:w-40",
+  reviewCount: "hidden w-24 shrink-0 text-right @[840px]:block @[960px]:w-32",
+  hltb: "hidden w-20 shrink-0 text-right @[520px]:block",
+  playtime: "w-20 shrink-0 text-right",
+  collections: "hidden w-1/5 min-w-0 shrink-0 items-center gap-1 overflow-hidden @[400px]:flex",
 } as const;
-
 
 function formatListHours(hours: number): string {
   return `${hours >= 100 ? Math.round(hours) : Math.round(hours * 10) / 10}h`;
@@ -518,14 +371,16 @@ function GameListHeader() {
   const sortAsc = useGameStore((s) => s.sortAsc);
   const setSortBy = useGameStore((s) => s.setSortBy);
   const toggleSortAsc = useGameStore((s) => s.toggleSortAsc);
+  const labelColumn = `${t("setup.collections.title")} · ${t("detail.tags")}`;
   const column = (key: SortBy, label: string, className: string) => {
     const active = sortBy === key;
     return (
       <button
         type="button"
         aria-pressed={active}
+        title={label}
         onClick={() => (active ? toggleSortAsc() : setSortBy(key))}
-        className={`${className} truncate transition-colors hover:text-repressurizer-text ${active ? "text-repressurizer-text" : ""}`}
+        className={`${className} focus-ring truncate transition-colors hover:text-repressurizer-text ${active ? "text-repressurizer-text" : ""}`}
       >
         {label}
         {active && <span aria-hidden="true">{sortAsc ? " ↑" : " ↓"}</span>}
@@ -533,13 +388,16 @@ function GameListHeader() {
     );
   };
   return (
-    <div data-testid="game-list-header" className="sticky top-0 z-10 mb-0.5 flex h-8 items-center gap-2 bg-repressurizer-bg/95 sm:gap-3 px-3 text-xs font-medium text-repressurizer-text-faint backdrop-blur">
-      {column("name", t("sort.name"), "min-w-12 flex-1 text-left sm:min-w-24")}
+    <div data-testid="game-list-header" className="sticky top-0 z-10 mb-0.5 flex h-8 items-center gap-2 bg-repressurizer-bg/95 px-3 text-xs font-medium text-repressurizer-text-faint backdrop-blur">
+      {column("name", t("sort.name"), "min-w-0 flex-1 text-left")}
       {column("steamReviews", t("sort.steamReviews"), `${LIST_COLUMNS.reviews} text-left`)}
       {column("reviewCount", t("sort.reviewCount"), LIST_COLUMNS.reviewCount)}
       {column("hltb", t("sort.hltb"), LIST_COLUMNS.hltb)}
       {column("playtime", t("sort.playtime"), LIST_COLUMNS.playtime)}
-      <span className={LIST_COLUMNS.collections} aria-hidden="true" />
+      <span className={LIST_COLUMNS.collections} title={labelColumn}>
+        <span className="truncate">{labelColumn}</span>
+      </span>
+      <span className="w-14 shrink-0" aria-hidden />
     </div>
   );
 }
@@ -566,6 +424,7 @@ const GameListRow = memo(function GameListRow({
   const t = useT();
   const status = useStatusStore((s) => s.statuses[game.appid] ?? "none");
   const statusMeta = STATUS_META[status];
+  const statusLabel = t(`status.${status}`);
   const isFamilyShared = useFamilyStore((s) => s.isFamilyShared(game.appid));
   const rating = useSteamRatingsStore((s) => s.ratings[game.appid]);
   const protonDb = useProtonDbStore((s) => s.summaries[game.appid]);
@@ -573,9 +432,12 @@ const GameListRow = memo(function GameListRow({
   const hltbHours = useHltbStore((s) => getHltbHours(s.data[game.appid], hltbTimeMode));
   const hasReviews = !!rating && rating.total_reviews > 0;
   const reviewTone = rating ? steamReviewTone(rating) : null;
-
-
-  const hours = (game.playtime_forever / 60).toFixed(1);
+  const labels = useGameLabels(game);
+  const tags = useTagsStore((s) => s.tags[game.appid]) ?? [];
+  const visibleCategories = categories.slice(0, tags.length ? 1 : 3);
+  const visibleTags = tags.slice(0, categories.length ? 1 : 2);
+  const extra = categories.length + tags.length - visibleCategories.length - visibleTags.length;
+  const allLabels = [...categories.map((category) => category.name), ...tags.map((tag) => `#${tag}`)].join(", ");
 
   const handleClick = (e: React.MouseEvent | React.KeyboardEvent) => {
     e.stopPropagation();
@@ -613,46 +475,47 @@ const GameListRow = memo(function GameListRow({
         }
       }}
       onClick={handleClick}
-      onDoubleClick={() => onDoubleClick(game)}
+      onDoubleClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) onDoubleClick(game); }}
       onContextMenu={(e) => onContextMenu(e, game)}
       onPointerEnter={onIntent}
       onFocus={onIntent}
-      className={`game-row group flex h-9 items-center gap-2 rounded-lg sm:gap-3 px-3 py-2 transition-colors ${
+      className={`game-row group focus-ring flex min-w-0 cursor-pointer items-center gap-2 rounded-lg px-3 transition-colors ${
         isSelected
           ? "bg-repressurizer-accent/8 ring-1 ring-repressurizer-accent/40"
           : "hover:bg-repressurizer-surface-hover"
       }`}
     >
-      <span className="min-w-12 flex-1 truncate text-sm text-white sm:min-w-24">{String(game.name ?? "")}</span>
-      {(isPossibleDuplicate || game.is_collection_only) && (
-        <span className="shrink-0 rounded-md border border-repressurizer-border-subtle px-1.5 py-0.5 font-mono text-[10px] text-repressurizer-text-faint">
-          #{game.appid}
-        </span>
-      )}
-      {game.is_collection_only && (
-        <span className="shrink-0 rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-          {t("games.local")}
-        </span>
-      )}
-      {status !== "none" && (
-        <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium ${statusMeta.color} ${statusMeta.bg}`}>
-          {t(`status.${status}` as TranslationKey)}
-        </span>
-      )}
-      {protonDb && protonDb.tier !== "pending" && (
-        <span
-          title={`ProtonDB: ${protonDbTierLabel(protonDb.tier)}`}
-          className={`hidden shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-medium md:inline-block ${protonDbBadgeClasses(protonDb.tier)}`}
-        >
-          {protonDbTierLabel(protonDb.tier)}
-        </span>
-      )}
-      {isFamilyShared && (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-sky-400/20 bg-sky-400/12 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-          <UsersThree size={10} weight="duotone" />
-          {t("games.family")}
-        </span>
-      )}
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+        <Tooltip className="min-w-[45%] flex-1 truncate text-sm text-repressurizer-text" content={labels.title}>
+          {game.name || `#${game.appid}`}
+        </Tooltip>
+        {status !== "none" && (
+          <span title={statusLabel}
+            className={`truncate rounded-md px-1.5 py-0.5 text-xs font-medium ${statusMeta.color} ${statusMeta.bg}`}>
+            {statusLabel}
+          </span>
+        )}
+        {(isPossibleDuplicate || game.is_collection_only) && (
+          <span className="truncate rounded-md border border-repressurizer-border-subtle px-1 font-mono text-xs text-repressurizer-text-muted"
+            title={labels.title}>#{game.appid}</span>
+        )}
+        {game.is_collection_only && (
+          <span className="truncate rounded-md bg-repressurizer-surface-raised px-1 text-xs text-repressurizer-text" title={t("games.local")}>
+            {t("games.local")}
+          </span>
+        )}
+        {protonDb && protonDb.tier !== "pending" && (
+          <span title={`ProtonDB: ${protonDbTierLabel(protonDb.tier)}`}
+            className={`hidden truncate rounded-md border px-1.5 py-0.5 text-xs font-medium @[720px]:inline-block ${protonDbBadgeClasses(protonDb.tier)}`}>
+            {protonDbTierLabel(protonDb.tier)}
+          </span>
+        )}
+        {isFamilyShared && (
+          <span className="shrink-0 text-repressurizer-text-muted" title={t("games.family")}>
+            <UsersThree size={15} weight="duotone" aria-label={t("games.family")} />
+          </span>
+        )}
+      </div>
       <span
         className={`${LIST_COLUMNS.reviews} truncate text-xs ${reviewTone ? STEAM_REVIEW_TONE_CLASS[reviewTone] : "text-repressurizer-text-faint"}`}
         title={hasReviews ? `${rating.positive_percentage ?? 0}% · ${fullNumber.format(rating.total_reviews)}` : undefined}
@@ -667,27 +530,22 @@ const GameListRow = memo(function GameListRow({
       </span>
       <span className={`${LIST_COLUMNS.playtime} inline-flex items-center justify-end gap-1 font-mono text-xs text-repressurizer-text-faint tabular-nums`}>
         <Clock size={11} />
-        {hours}h
+        {labels.playtime}
       </span>
-      <div className={LIST_COLUMNS.collections}>
-        {categories.slice(0, 3).map((cat) => (
-          <span
-            key={cat.key}
-            title={String(cat.name ?? "")}
-            className="min-w-0 truncate rounded-md bg-repressurizer-accent/10 px-1.5 py-0.5 text-[10px] text-repressurizer-accent/70"
-          >
-            {String(cat.name ?? "")}
+      <div className={LIST_COLUMNS.collections} title={allLabels || undefined}>
+        {visibleCategories.map((cat) => (
+          <span key={cat.key} className="min-w-0 truncate rounded-md bg-repressurizer-accent/10 px-1.5 py-0.5 text-xs text-repressurizer-text">
+            {cat.name}
           </span>
         ))}
-        {categories.length > 3 && (
-          <span
-            className="shrink-0 text-[10px] text-repressurizer-text-faint font-mono"
-            title={categories.map((c) => c.name).join(", ")}
-          >
-            +{categories.length - 3}
-          </span>
+        {visibleTags.map((tag) => (
+          <span key={tag} className="min-w-0 truncate text-xs text-repressurizer-text-muted">#{tag}</span>
+        ))}
+        {extra > 0 && (
+          <span className="shrink-0 font-mono text-xs text-repressurizer-text-muted">+{extra}</span>
         )}
       </div>
+      <GameQuickActions game={game} details={t("context.viewDetails")} saves={labels.saves} onDetails={onDoubleClick} />
     </div>
   );
 });

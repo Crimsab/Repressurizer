@@ -373,7 +373,7 @@ export function Sidebar() {
             onDrop={() => {
               if (!col.is_dynamic) handleDrop(col.key);
             }}
-            className={`rounded-lg transition-all ${
+            className={`mb-1 rounded-lg transition-all ${
               dragOver === col.key ? "ring-1 ring-repressurizer-accent bg-repressurizer-accent/5" : ""
             }`}
           >
@@ -461,9 +461,12 @@ export function Sidebar() {
                   setEditName(col.name);
                 }}
                 onContextMenu={(e) => handleContextMenu(e, col)}
-                className={`group grid min-h-8 w-full grid-cols-[1.25rem_minmax(0,1fr)_0.75rem_2.5rem] items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
+                data-library-row
+                aria-current={active ? "page" : undefined}
+                aria-pressed={selected}
+                className={`group grid min-h-8 w-full grid-cols-[1.25rem_minmax(0,1fr)_0.75rem_minmax(1.75rem,auto)] items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
                   activeCategory === col.key
-                    ? "bg-repressurizer-surface-hover text-repressurizer-text"
+                    ? "bg-repressurizer-accent/10 text-repressurizer-accent"
                     : "text-repressurizer-text hover:bg-repressurizer-surface-hover"
                 } ${col.is_dynamic ? "italic text-repressurizer-text-muted" : ""} ${
                   selected

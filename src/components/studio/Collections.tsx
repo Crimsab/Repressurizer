@@ -1,7 +1,17 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowCounterClockwise, Folder, Plus, Lightning, Stack } from "@phosphor-icons/react";
-import { useShelves, type ShelvesData } from "./useShelves";
-import { folderPath, moveFolder, parentPaths, reorder, ruleResults, type Rule } from "./shelvesModel";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowCounterClockwise,
+  Folder,
+  Plus,
+  Lightning,
+  Stack,
+  X,
+} from "@phosphor-icons/react";
+import { currentSearch, useShelves, type ShelvesData } from "./useShelves";
+import { folderPath, moveFolder, parentPaths, reorder, type Rule } from "./shelvesModel";
+import { hasConditions, searchConditions } from "./savedSearch";
 import { preview, stage } from "./arrangeChanges";
 import { parseSearchQuery } from "../../lib/search";
 import { useToastStore } from "../../stores/toastStore";
@@ -15,7 +25,12 @@ export function Collections(props: StudioProps & { seed?: string }) {
   const tr = (it: string, en: string) => (props.it ? it : en);
   const [path, setPath] = useState("");
   const [folder, setFolder] = useState("");
-  const [edit, setEdit] = useState<Rule | null>(() => (props.seed ? blank(props.seed) : null));
+  const [edit, setEdit] = useState<Rule | null>(() => {
+    if (props.seed === undefined) return null;
+    const search = currentSearch();
+    if (props.demo && !props.seed && !hasConditions(search)) return null;
+    return { ...blank(props.seed), search };
+  });
   const [limit, setLimit] = useState(30);
   function blank(q = ""): Rule {
     return { id: "rule:" + crypto.randomUUID(), name: "", lines: [q], any: false, include: [], exclude: [] };
@@ -33,7 +48,8 @@ export function Collections(props: StudioProps & { seed?: string }) {
     setPath("");
     setFolder(to);
   };
-  if (edit) return <RuleEditor {...props} data={data} initial={edit} folder={folder} done={() => setEdit(null)} />;
+  if (edit)
+    return <RuleEditor {...props} data={data} initial={edit} folder={folder} done={() => setEdit(null)} />;
   return (
     <div className="rp-stack">
       <div className="rp-row">
@@ -183,22 +199,27 @@ function RuleEditor({
 }: StudioProps & { initial: Rule; data: ShelvesData; folder: string; done: () => void }) {
   const tr = (a: string, b: string) => (it ? a : b);
   const [rule, set] = useState(initial);
+  const [name, setName] = useState(initial.name);
   const [showAll, toggle] = useState(false);
   const [limit, more] = useState(16);
   const [snapshot, snapshotName] = useState<string | null>(null);
-  const { list, match, layout, setLayout } = data;
-  const results = useMemo(() => ruleResults(list, rule, match), [list, match, rule]);
+  const { evaluate, layout, setLayout } = data;
+  const { list, results, unavailable, missingCategory } = useMemo(() => evaluate(rule), [evaluate, rule]);
+  const conditions = useMemo(() => (rule.search ? searchConditions(rule.search, it) : []), [rule.search, it]);
+  const missingName = missingCategory && (rule.search?.categoryNames[missingCategory] || missingCategory);
   const existing = layout.rules.some((r) => r.id === rule.id);
-  const invalid =
-    !rule.name.trim() ||
-    !rule.lines.some((s) => s.trim()) ||
-    rule.lines.some((s) => parseSearchQuery(s).invalidRegex) ||
-    layout.rules.some((r) => r.id !== rule.id && r.name.toLowerCase() === rule.name.trim().toLowerCase());
+  const locale = it ? "it-IT" : "en-US";
+  const duplicate = layout.rules.some(
+    (r) => r.id !== rule.id && r.name.toLocaleLowerCase(locale) === name.trim().toLocaleLowerCase(locale),
+  );
+  const invalidRegex = rule.lines.some((s) => parseSearchQuery(s).invalidRegex);
+  const empty = !rule.lines.some((s) => s.trim()) && !conditions.length;
+  const invalid = !name.trim() || empty || invalidRegex || duplicate || !!unavailable;
   function commit(remove = false) {
     const rules = layout.rules.filter((r) => r.id !== rule.id),
       paths = { ...layout.paths };
     if (!remove) {
-      rules.push({ ...rule, name: rule.name.trim() });
+      rules.push({ ...rule, name: name.trim() });
       if (!existing) paths[rule.id] = folder;
     } else delete paths[rule.id];
     const order = remove
@@ -223,35 +244,80 @@ function RuleEditor({
     <div className="rp-stack">
       <div className="rp-panel rp-stack">
         <div className="rp-row">
-          <input
-            className="rp-field rp-grow"
-            aria-label={tr("Nome raccolta", "Collection name")}
-            maxLength={90}
-            placeholder={tr("Nome raccolta", "Collection name")}
-            value={rule.name}
-            onChange={(e) => set({ ...rule, name: e.target.value })}
-          />
-          <select
-            className="rp-field"
-            aria-label={tr("Condizioni", "Conditions")}
-            value={String(rule.any)}
-            onChange={(e) => set({ ...rule, any: e.target.value === "true" })}
-          >
-            <option value="false">{tr("Tutte le condizioni", "All conditions")}</option>
-            <option value="true">{tr("Almeno una", "Any condition")}</option>
-          </select>
+          <label className="rp-row rp-grow">
+            {tr("Nome raccolta", "Collection name")}
+            <input
+              className="rp-field rp-grow"
+              maxLength={90}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          {rule.lines.length > 1 && (
+            <select
+              className="rp-field"
+              aria-label={tr("Righe di ricerca", "Search lines")}
+              value={String(rule.any)}
+              onChange={(e) => set({ ...rule, any: e.target.value === "true" })}
+            >
+              <option value="false">{tr("Tutte le righe", "All lines")}</option>
+              <option value="true">{tr("Almeno una riga", "Any line")}</option>
+            </select>
+          )}
         </div>
+        {[...new Set(conditions.map((c) => c.preset))].map((preset) => {
+          const items = conditions.filter((c) => c.preset === preset);
+          const title = preset == null ? tr("Filtri", "Filters") : "Preset · " + preset;
+          return (
+            <div key={title} className="rp-row" role="group" aria-label={title}>
+              <span className="rp-muted wrap-anywhere">{title}</span>
+              {items.map(({ label, remove }, index) => (
+                <button
+                  key={index + label}
+                  type="button"
+                  className="rp-button"
+                  aria-label={tr("Rimuovi ", "Remove ") + label}
+                  onClick={() => set({ ...rule, search: remove() })}
+                >
+                  <span className="min-w-0 wrap-anywhere">{label}</span>
+                  <X size={14} aria-hidden />
+                </button>
+              ))}
+            </div>
+          );
+        })}
         <label className="rp-stack">
-          {tr("Una ricerca per riga", "One search per line")}
+          {conditions.length
+            ? tr("Ricerca facoltativa, una per riga", "Optional search, one per line")
+            : tr("Una ricerca per riga", "One search per line")}
           <textarea
             className="rp-field"
-            rows={3}
+            rows={conditions.length ? 2 : 3}
             maxLength={1000}
             placeholder={"genre:RPG\nhltb:<10"}
             value={rule.lines.join("\n")}
             onChange={(e) => set({ ...rule, lines: e.target.value.split("\n") })}
           />
         </label>
+        {duplicate && <p role="alert">{tr("Nome già in uso", "Name already in use")}</p>}
+        {invalidRegex && (
+          <p role="alert">{tr("Espressione regolare non valida", "Invalid regular expression")}</p>
+        )}
+        {unavailable && (
+          <p role="status">
+            {unavailable === "installation"
+              ? tr("Elenco installazioni non disponibile.", "Installation list unavailable.")
+              : missingName
+                ? tr(
+                    `Categoria «${missingName}» non disponibile. Rimuovi la condizione per continuare.`,
+                    `Category “${missingName}” unavailable. Remove the condition to continue.`,
+                  )
+                : tr(
+                    "Rimuovi il preset non disponibile per continuare.",
+                    "Remove the unavailable preset to continue.",
+                  )}
+          </p>
+        )}
         <div className="rp-row">
           <button className="rp-action" disabled={invalid} onClick={() => commit()}>
             {tr("Salva dinamica", "Save smart collection")}
@@ -264,7 +330,7 @@ function RuleEditor({
               {tr("Elimina regola", "Delete rule")}
             </button>
           )}
-          <button className="rp-button rp-end" disabled={!results.length} onClick={() => snapshotName(rule.name)}>
+          <button className="rp-button rp-end" disabled={!results.length} onClick={() => snapshotName(name)}>
             {tr("Crea copia statica", "Create static copy")}
           </button>
         </div>
@@ -286,14 +352,22 @@ function RuleEditor({
         )}
       </div>
       <div className="rp-row">
-        <h3 className="rp-title">
-          {tr("Anteprima", "Preview")} · {results.length} / {list.length}
+        <h3 className="rp-title" aria-live="polite">
+          {tr("Anteprima", "Preview")} · {results.length.toLocaleString(locale)} /{" "}
+          {list.length.toLocaleString(locale)}
         </h3>
         <label className="rp-row rp-end">
           <input type="checkbox" checked={showAll} onChange={() => toggle(!showAll)} />
           {tr("Mostra anche gli esclusi", "Also show excluded")}
         </label>
       </div>
+      {!showAll && !results.length && !unavailable && !invalidRegex && (
+        <p className="rp-muted">
+          {empty
+            ? tr("Inserisci una ricerca per salvare la raccolta.", "Enter a search to save this collection.")
+            : tr("Nessun gioco corrisponde.", "No matching games.")}
+        </p>
+      )}
       <div className="rp-list">
         {(showAll ? list : results).slice(0, limit).map((g) => (
           <div className="rp-row" key={g.appid}>
@@ -307,7 +381,11 @@ function RuleEditor({
               className="rp-field"
               aria-label={g.name}
               value={
-                rule.include.includes(g.appid) ? "include" : rule.exclude.includes(g.appid) ? "exclude" : "auto"
+                rule.include.includes(g.appid)
+                  ? "include"
+                  : rule.exclude.includes(g.appid)
+                    ? "exclude"
+                    : "auto"
               }
               onChange={(e) => {
                 const include = rule.include.filter((i) => i !== g.appid),

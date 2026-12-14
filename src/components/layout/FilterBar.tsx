@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useGameStore, type FilterState } from "../../stores/gameStore";
-import type { InstallationFilter } from "../../lib/types";
+import { QuickFilters } from "./QuickFilters";
 import { useCategoryStore } from "../../stores/categoryStore";
 import {
   useAdvancedFilterStore,
@@ -8,19 +8,15 @@ import {
   type AdvancedSpecialState,
   type SavedAdvancedFilter,
 } from "../../stores/advancedFilterStore";
-import { STATUS_META, type GameStatus } from "../../stores/statusStore";
-import { useTagsStore } from "../../stores/tagsStore";
-import { useHltbStore } from "../../stores/hltbStore";
-import { CaretDown, Funnel, SlidersHorizontal, X } from "@phosphor-icons/react";
+import { CaretDown, SlidersHorizontal, X } from "@phosphor-icons/react";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { parseNaturalSearch } from "../../lib/naturalSearch";
-import { normalizeLocale, useT, type TranslationKey } from "../../lib/i18n";
+import { normalizeLocale, useT } from "../../lib/i18n";
 import { SelectMenu } from "../ui/SelectMenu";
 import { DialogOverlay } from "../ui/DialogOverlay";
 
-const STATUS_FILTER_OPTIONS: GameStatus[] = ["playing", "beaten", "completed", "abandoned"];
 
-export function NaturalSearchPreview({ it: italian }: { it?: boolean } = {}) {
+export function NaturalSearchPreview({ it: italian, onConvert }: { it?: boolean; onConvert?: (value: string | null) => void } = {}) {
   const query = useGameStore((s) => s.searchQuery);
   const setQuery = useGameStore((s) => s.setSearchQuery);
   const scanReady = useGameStore((s) => s.installedLibraryReady);
@@ -34,6 +30,7 @@ export function NaturalSearchPreview({ it: italian }: { it?: boolean } = {}) {
 
   const replaceQuery = (next: string) => {
     setConversion(preview ? { phrase: query, query: next } : null);
+    onConvert?.(preview ? next : null);
     setQuery(next);
     document.querySelector<HTMLInputElement>("[data-search-input]")?.focus();
   };
@@ -68,227 +65,20 @@ export function NaturalSearchPreview({ it: italian }: { it?: boolean } = {}) {
 }
 
 export function FilterBar() {
-  const t = useT();
-  const filters = useGameStore((s) => s.filters);
-  const setFilters = useGameStore((s) => s.setFilters);
-  const installedLibraryReady = useGameStore((s) => s.installedLibraryReady);
-  const resetFilters = useGameStore((s) => s.resetFilters);
-  const hasActiveFilters = useGameStore((s) => s.hasActiveFilters());
-  const activeSavedFilterId = useAdvancedFilterStore((s) => s.activeFilterId);
-  const setActiveSavedFilterId = useAdvancedFilterStore((s) => s.setActiveFilterId);
+  const filters = useGameStore(s => s.filters);
+  const setFilters = useGameStore(s => s.setFilters);
+  const resetFilters = useGameStore(s => s.resetFilters);
+  const setActiveFilterId = useAdvancedFilterStore(s => s.setActiveFilterId);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const hltbData = useHltbStore((s) => s.data);
-  const hltbCachedCount = Object.keys(hltbData).length;
-  const rawTags = useTagsStore((s) => s.tags);
-  const allTags = useMemo(() => {
-    const all = new Set<string>();
-    for (const tagList of Object.values(rawTags)) {
-      for (const t of tagList) all.add(t);
-    }
-    return [...all].sort();
-  }, [rawTags]);
-
-  const toggleStatus = (status: GameStatus) => {
-    const current = filters.statuses;
-    const next = current.includes(status)
-      ? current.filter((s) => s !== status)
-      : [...current, status];
-    setFilters({ statuses: next });
-  };
-
-  const toggleTag = (tag: string) => {
-    const current = filters.tagFilter;
-    const next = current.includes(tag)
-      ? current.filter((t) => t !== tag)
-      : [...current, tag];
-    setFilters({ tagFilter: next });
-  };
-
-  const hasSavedAdvancedFilter = !!activeSavedFilterId;
-  const clearAllFilters = () => {
+  const clearAll = () => {
     resetFilters();
-    setActiveSavedFilterId(null);
+    setActiveFilterId(null);
   };
-
-  return (
-    <div className="flex items-center gap-2 border-b border-repressurizer-border-subtle bg-repressurizer-bg/50 px-4 py-1.5 flex-wrap">
-      <NaturalSearchPreview />
-      <div className="flex items-center gap-1 shrink-0 text-repressurizer-text-faint">
-        <Funnel size={13} weight={hasActiveFilters || hasSavedAdvancedFilter ? "fill" : "regular"} className={hasActiveFilters || hasSavedAdvancedFilter ? "text-repressurizer-accent" : ""} />
-        <span className="text-[11px] uppercase tracking-wider font-medium">{t("filter.title")}</span>
-      </div>
-
-      {/* Playtime range */}
-      <div className="flex items-center gap-1.5 rounded-lg border border-repressurizer-border-subtle bg-repressurizer-bg px-2 py-1">
-        <span className="text-[11px] text-repressurizer-text-faint">{t("filter.hours")}</span>
-        <input
-          type="number"
-          min={0}
-          placeholder="min"
-          value={filters.minHours ?? ""}
-          onChange={(e) => setFilters({ minHours: e.target.value ? parseFloat(e.target.value) : null })}
-          className="w-12 bg-transparent text-[11px] text-repressurizer-text focus:outline-none placeholder:text-repressurizer-text-faint font-mono tabular-nums"
-        />
-        <span className="text-[11px] text-repressurizer-text-faint">–</span>
-        <input
-          type="number"
-          min={0}
-          placeholder="max"
-          value={filters.maxHours ?? ""}
-          onChange={(e) => setFilters({ maxHours: e.target.value ? parseFloat(e.target.value) : null })}
-          className="w-12 bg-transparent text-[11px] text-repressurizer-text focus:outline-none placeholder:text-repressurizer-text-faint font-mono tabular-nums"
-        />
-      </div>
-
-      {/* Unplayed toggle */}
-      <button
-        onClick={() => setFilters({ onlyUnplayed: !filters.onlyUnplayed })}
-        className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-          filters.onlyUnplayed
-            ? "border-repressurizer-accent bg-repressurizer-accent/10 text-repressurizer-accent"
-            : "border-repressurizer-border-subtle bg-repressurizer-bg text-repressurizer-text-muted hover:border-repressurizer-border hover:text-repressurizer-text"
-        }`}
-      >
-        {t("filter.unplayedOnly")}
-      </button>
-
-      <div className="flex shrink-0 items-center gap-1.5">
-        <span className="text-[11px] text-repressurizer-text-faint">{t("filter.installation.title")}:</span>
-        <SelectMenu<InstallationFilter>
-          value={filters.installation}
-          options={[
-            { value: "all", label: t("filter.installation.all") },
-            { value: "installed", label: t("filter.installation.installed") },
-            { value: "not_installed", label: t("filter.installation.notInstalled") },
-          ]}
-          onChange={(installation) => setFilters({ installation })}
-          ariaLabel={t("filter.installation.title")}
-          disabled={!installedLibraryReady}
-          size="sm"
-          className="w-24"
-          buttonClassName="h-7 bg-repressurizer-bg px-2 text-[11px]"
-        />
-      </div>
-
-      {/* Status filter */}
-      <div className="flex gap-1">
-        {STATUS_FILTER_OPTIONS.map((s) => {
-          const meta = STATUS_META[s];
-          const active = filters.statuses.includes(s);
-          return (
-            <button
-              key={s}
-              onClick={() => toggleStatus(s)}
-              className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                active
-                  ? `border-current ${meta.color} ${meta.bg}`
-                  : "border-repressurizer-border-subtle bg-repressurizer-bg text-repressurizer-text-muted hover:border-repressurizer-border hover:text-repressurizer-text"
-              }`}
-            >
-              {t(`status.${s}` as TranslationKey)}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Tag filter */}
-      {allTags.length > 0 && (
-        <div className="flex items-center gap-1 flex-wrap">
-          <span className="text-[11px] text-repressurizer-text-faint shrink-0">{t("filter.tags")}</span>
-          {allTags.map((tag) => {
-            const active = filters.tagFilter.includes(tag);
-            return (
-              <button
-                key={tag}
-                onClick={() => toggleTag(tag)}
-                className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
-                  active
-                    ? "border-sky-500/40 bg-sky-500/10 text-sky-400"
-                    : "border-repressurizer-border-subtle bg-repressurizer-bg text-repressurizer-text-muted hover:border-repressurizer-border hover:text-repressurizer-text"
-                }`}
-              >
-                {tag}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* HLTB duration filter — only shown when there's HLTB data */}
-      {hltbCachedCount > 0 && (
-        <div className="flex items-center gap-1.5 rounded-lg border border-repressurizer-border-subtle bg-repressurizer-bg px-2 py-1">
-          <span className="text-[11px] text-repressurizer-text-faint">{t("filter.hltb")}</span>
-          <input
-            type="number"
-            min={0}
-            placeholder="min"
-            value={filters.minHltbHours ?? ""}
-            onChange={(e) => setFilters({ minHltbHours: e.target.value ? parseFloat(e.target.value) : null })}
-            className="w-12 bg-transparent text-[11px] text-repressurizer-text focus:outline-none placeholder:text-repressurizer-text-faint font-mono tabular-nums"
-          />
-          <span className="text-[11px] text-repressurizer-text-faint">–</span>
-          <input
-            type="number"
-            min={0}
-            placeholder="max"
-            value={filters.maxHltbHours ?? ""}
-            onChange={(e) => setFilters({ maxHltbHours: e.target.value ? parseFloat(e.target.value) : null })}
-            className="w-12 bg-transparent text-[11px] text-repressurizer-text focus:outline-none placeholder:text-repressurizer-text-faint font-mono tabular-nums"
-          />
-          <span className="text-[10px] text-repressurizer-text-faint">h</span>
-        </div>
-      )}
-
-      <button
-        onClick={() => setAdvancedOpen(true)}
-        className={`btn-press inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-          hasAdvancedOnlyFilters(filters) || hasSavedAdvancedFilter
-            ? "border-repressurizer-accent bg-repressurizer-accent/10 text-repressurizer-accent"
-            : "border-repressurizer-border-subtle bg-repressurizer-bg text-repressurizer-text-muted hover:border-repressurizer-border hover:text-repressurizer-text"
-        }`}
-      >
-        <SlidersHorizontal size={12} />
-        {t("filter.advanced")}
-      </button>
-
-      {/* Clear */}
-      {(hasActiveFilters || hasSavedAdvancedFilter) && (
-        <button
-          onClick={clearAllFilters}
-          className="ml-auto flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-repressurizer-text-muted transition-colors hover:text-repressurizer-danger"
-        >
-          <X size={11} weight="bold" />
-          {t("filter.clear")}
-        </button>
-      )}
-
-      {advancedOpen && (
-        <AdvancedFiltersDialog
-          filters={filters}
-          setFilters={setFilters}
-          resetFilters={clearAllFilters}
-          onClose={() => setAdvancedOpen(false)}
-        />
-      )}
-    </div>
-  );
-}
-
-function hasAdvancedOnlyFilters(filters: FilterState): boolean {
-  return (
-    filters.minReleaseYear !== null ||
-    filters.maxReleaseYear !== null ||
-    filters.platforms.length > 0 ||
-    filters.minMetacritic !== null ||
-    filters.maxMetacritic !== null ||
-    filters.minAchievementPct !== null ||
-    filters.maxAchievementPct !== null ||
-    filters.onlyFamilyShared ||
-    filters.onlyPossibleDuplicates ||
-    filters.onlyMissingDetails ||
-    filters.onlyDelisted ||
-    filters.onlyCollectionOnly
-  );
+  return <>
+    <QuickFilters filters={filters} setFilters={setFilters} clear={clearAll} advanced={() => setAdvancedOpen(true)} />
+    {advancedOpen && <AdvancedFiltersDialog filters={filters} setFilters={setFilters}
+      resetFilters={clearAll} onClose={() => setAdvancedOpen(false)} />}
+  </>;
 }
 
 function AdvancedFiltersDialog({
