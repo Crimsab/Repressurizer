@@ -1,7 +1,7 @@
 import { memo, useDeferredValue } from "react";
 import { categoriesForGame } from "../../lib/collectionIndex";
 import { useVirtualLibrary } from "./useVirtualLibrary";
-import { lazy, Suspense, useMemo, useState, useCallback, useEffect, useRef } from "react";
+import { lazy, Suspense, useMemo, useState, useCallback, useRef } from "react";
 import { useGameStore, type SortBy } from "../../stores/gameStore";
 import { useDiaryStore } from "../../stores/diaryStore";
 import { createLibraryFilter } from "./libraryFilter";
@@ -128,18 +128,6 @@ export function GameGrid() {
     preloadGameDetailPage();
     setDetailGame(game);
   }, []);
-
-  useEffect(() => {
-    const openGame = (event: Event) => {
-      const appId = Number((event as CustomEvent<{ appId?: number }>).detail?.appId);
-      const game = games[appId];
-      if (!game) return;
-      preloadGameDetailPage();
-      setDetailGame(game);
-    };
-    window.addEventListener("repressurizer-open-game", openGame);
-    return () => window.removeEventListener("repressurizer-open-game", openGame);
-  }, [games]);
 
   const handleBackgroundClick = (e: React.MouseEvent) => {
     if (e.target === e.currentTarget) {

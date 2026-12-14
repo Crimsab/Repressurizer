@@ -24,6 +24,18 @@ export const libraryTools = [
   ["controller", GameController, "Modalità controller Steam Deck", "Steam Deck controller mode"],
 ] as const;
 export type LibraryToolId = (typeof libraryTools)[number][0];
+const toolKeywords: Partial<Record<LibraryToolId, string>> = {
+  transfer: "Epic Games GOG Playnite CSV JSON TSV",
+  saves: "backup restore PCGamingWiki ripristino",
+  progress: "agenda riepilogo",
+  catalog: "SteamGridDB copertine",
+};
+
+export function toolAliases(id: LibraryToolId) {
+  const [, , italian, english] = libraryTools.find(([key]) => key === id)!;
+  return [italian, english, toolKeywords[id]].filter(Boolean).join(" ");
+}
+
 export function openLibraryTool(id: LibraryToolId, seed?: string) {
   window.dispatchEvent(new CustomEvent("repressurizer-library-tool", { detail: { id, seed } }));
 }

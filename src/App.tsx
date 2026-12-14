@@ -286,6 +286,23 @@ function ErrorScreen({
   );
 }
 
+// Commands may originate in the grid, diary or shelves. Keep the listener
+// mounted across those views and discard the selection on account changes.
+const GameDetail = lazy(() => import("./components/games/game-detail/GameDetailPage").then(m => ({ default: m.GameDetailPage })));
+function RequestedGameDetail() {
+  const [id, setId] = useState<number | null>(null);
+  const game = useGameStore(s => id === null ? undefined : s.games[id]);
+  useEffect(() => {
+    const openGame = (event: Event) => {
+      const appId = Number((event as CustomEvent<{appId?: number}>).detail?.appId);
+      if (useGameStore.getState().games[appId]) setId(appId);
+    };
+    window.addEventListener("repressurizer-open-game", openGame);
+    return () => window.removeEventListener("repressurizer-open-game", openGame);
+  }, []);
+  return game ? <Suspense fallback={null}><GameDetail game={game} onClose={() => setId(null)} /></Suspense> : null;
+}
+
 const LibraryTool = lazy(() => import("./components/studio/LibraryTool"));
 function AppContent() {
   const settings = useSettingsStore(useShallow((state) => ({
@@ -1306,6 +1323,7 @@ function AppContent() {
           )}
           <StatusBar showKanbanTip={showKanbanFooterTip} />
         </div>
+        <RequestedGameDetail key={settings.steamId64 || settings.steamId3} />
         {showOnboarding && (
           <Suspense fallback={null}>
             <OnboardingTour

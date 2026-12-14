@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { MagnifyingGlass, PushPin, GearSix, Robot, type Icon } from "@phosphor-icons/react";
 import { useT } from "../../lib/i18n";
 import { toolSections, type ToolbarToolId } from "../../lib/toolbarTools";
-import { libraryTools, openLibraryTool, toolDestination } from "../studio/libraryTools";
+import { libraryTools, openLibraryTool, toolAliases, toolDestination } from "../studio/libraryTools";
 import { normalizeSearchText } from "../../lib/search";
 import "./toolMenu.css";
 
@@ -37,15 +37,7 @@ export function ToolMenu({
   const matches = tools.filter((tool) => {
     if (!q) return true;
     const source = libraryTools.find(([id]) => id === tool.key);
-    const name = normalizeSearchText(
-      [
-        tool.label,
-        tool.key,
-        source?.[2],
-        source?.[3],
-        tool.key === "controller" ? "steam deck" : tool.key === "saves" ? "backup pcgamingwiki" : "",
-      ].join(" "),
-    );
+    const name = normalizeSearchText([tool.label, tool.key, source && toolAliases(source[0])].join(" "));
     return q.split(" ").every((part) => name.includes(part));
   });
   const buttons = () =>
@@ -60,6 +52,7 @@ export function ToolMenu({
       role="menu"
       aria-label={t("toolbar.more")}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
         if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
           buttons()[0]?.click();
           return;

@@ -1,4 +1,6 @@
 const RELEASE_HIGHLIGHTS: Record<string, string> = {
+  "1.0.0":
+    "The classic library adds smart collections, shelves and change history. Under More tools → Save files, opt into automatic local backups per game while the app is open. Restores are manual and require a preview and confirmation. Repressurizer makes a safety copy first and blocks restores into Steam folders.",
   "0.8.10":
     "This maintenance update fixes startup recovery when a Steam Web API key is invalid or revoked: Repressurizer now reports clear HTTP errors instead of generic JSON decode failures, lets you open Settings (starting on the Steam Web API key) or reset setup directly from the load-error screen with automatic reload after saving, fixes the window close button on startup and error screens, and updates vulnerable Rust dependencies (cookie and url).",
   "0.8.9":

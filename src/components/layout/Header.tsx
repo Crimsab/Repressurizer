@@ -292,7 +292,13 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
       if (!moreToolsRef.current?.contains(event.target as Node)) { setShowMoreTools(false); setToolbarContextKey(null); }
     };
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") { setShowMoreTools(false); setToolbarContextKey(null); }
+      if (event.key !== "Escape" || event.isComposing) return;
+      const menu = moreToolsRef.current;
+      if (menu?.contains(document.activeElement)) {
+        menu.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.focus({preventScroll:true});
+      }
+      setShowMoreTools(false);
+      setToolbarContextKey(null);
     };
     document.addEventListener("pointerdown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
