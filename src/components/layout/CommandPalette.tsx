@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useSettingsStore } from "../../stores/settingsStore";
 import { createPortal } from "react-dom";
 import {
   Backpack,
@@ -54,6 +55,7 @@ export function CommandPalette() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector(".rp-studio")) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setOpen((current) => !current);
@@ -92,6 +94,8 @@ export function CommandPalette() {
     const match = (label: string) => !normalized || label.toLocaleLowerCase().includes(normalized);
 
     const views: PaletteItem[] = [
+      { id: "studio", group: "views", label: useSettingsStore.getState().language === "it" ? "Scaffali e strumenti" : "Shelves & tools",
+        icon: <Stack size={14} />, run: () => window.dispatchEvent(new Event("repressurizer-studio")) },
       { id: "view-all", group: "views", label: t("sidebar.all"), icon: <SquaresFour size={14} />, run: () => setActiveCategory("all") },
       { id: "view-diary", group: "views", label: t("sidebar.diary"), icon: <Notebook size={14} />, run: () => setActiveCategory("diary") },
       ...collections.map((collection) => ({

@@ -126,6 +126,7 @@ export function Sidebar() {
   };
 
   const t = useT();
+  const italian = useSettingsStore(s => s.language === "it");
 
   const [newCatName, setNewCatName] = useState("");
   const [showNewCat, setShowNewCat] = useState(false);
@@ -291,6 +292,10 @@ export function Sidebar() {
             </div>
           </button>
         )}
+
+        <SidebarItem active={false} onClick={() => window.dispatchEvent(new Event("repressurizer-studio"))}
+          icon={<GameController size={16} weight="fill" className="text-repressurizer-accent" />}
+          label={italian ? "Scaffali e strumenti" : "Shelves & tools"} />
 
         {/* All games */}
         <SidebarItem

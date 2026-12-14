@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 fn main() {
     println!("cargo:rerun-if-env-changed=REPRESSURIZER_CHANNEL");
+    println!("cargo:rerun-if-env-changed=REPRESSURIZER_LOCAL_PREVIEW");
     println!("cargo:rerun-if-env-changed=REPRESSURIZER_PREVIEW_VERSION");
 
     prepare_embedded_sam_payload();

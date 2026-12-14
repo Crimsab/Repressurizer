@@ -95,7 +95,9 @@ pub(crate) fn runtime_dir() -> Result<PathBuf, String> {
     };
 
     let root = base.ok_or("Could not resolve the local integration runtime directory")?;
-    let path = if cfg!(target_os = "linux") && dirs::runtime_dir().is_some() {
+    let path = if option_env!("REPRESSURIZER_LOCAL_PREVIEW") == Some("1") {
+        root.join("repressurizer-local-09").join("runtime")
+    } else if cfg!(target_os = "linux") && dirs::runtime_dir().is_some() {
         root.join("repressurizer")
     } else {
         root.join("Repressurizer").join("runtime")

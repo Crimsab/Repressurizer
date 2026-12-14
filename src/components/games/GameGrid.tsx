@@ -3,6 +3,8 @@ import { categoriesForGame } from "../../lib/collectionIndex";
 import { useVirtualLibrary } from "./useVirtualLibrary";
 import { lazy, Suspense, useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { useGameStore, type SortBy } from "../../stores/gameStore";
+import { useDiaryStore } from "../../stores/diaryStore";
+import { getDiaryStatus, type DiaryViewStatus } from "../diary/diaryShared";
 import { useCategoryStore } from "../../stores/categoryStore";
 import { useStatusStore, STATUS_META } from "../../stores/statusStore";
 import { useTagsStore } from "../../stores/tagsStore";
@@ -91,6 +93,9 @@ export function GameGrid() {
   const activeCategory = useCategoryStore((s) => s.activeCategory);
   const collections = useCategoryStore((s) => s.collections);
   const deferredQuery = useDeferredValue(searchQuery);
+  const searchFilter = useMemo(() => deferredQuery.trim() ? parseSearchQuery(deferredQuery) : null, [deferredQuery]);
+  const diaryEntries = useDiaryStore((s) => searchFilter?.diaryStatus ? s.entries : null);
+  const removedFromDiary = useDiaryStore((s) => searchFilter?.diaryStatus ? s.boardPrefs.removedAppIds : null);
   const lastClickedId = useRef<number | null>(null);
 
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -182,18 +187,28 @@ export function GameGrid() {
       gameList = gameList.filter((g) => installedAppIdSet.has(g.appid) === wantInstalled);
     }
 
-    if (deferredQuery.trim()) {
-      const filter = parseSearchQuery(deferredQuery);
+    if (searchFilter) {
+      const diaryStatuses: Record<number, DiaryViewStatus> = {};
+      if (diaryEntries) {
+        const removed = new Set(removedFromDiary);
+        for (const game of gameList) {
+          if (hiddenIds.has(game.appid) || removed.has(game.appid)) continue;
+          diaryStatuses[game.appid] = getDiaryStatus(game, statuses[game.appid] ?? "none", diaryEntries[game.appid]);
+        }
+      }
+      const context = {
+        hltbData,
+        hltbTimeMode,
+        achievements: achievementSummaries,
+        familyApps,
+        duplicateAppIds,
+        delistedAppIds,
+        protonDb: protonDbSummaries,
+        installedAppIds: installedLibraryReady ? installedAppIdSet : undefined,
+        diaryStatuses,
+      };
       gameList = gameList.filter((g) =>
-        matchesFilter(g, details[g.appid], statuses, allGameTags, reviews, filter, {
-          hltbData,
-          hltbTimeMode,
-          achievements: achievementSummaries,
-          familyApps,
-          duplicateAppIds,
-          delistedAppIds,
-          protonDb: protonDbSummaries,
-        })
+        matchesFilter(g, details[g.appid], statuses, allGameTags, reviews, searchFilter, context)
       );
     }
 
@@ -377,7 +392,7 @@ export function GameGrid() {
     });
 
     return gameList;
-  }, [games, activeCategory, collections, familyApps, deferredQuery, sortBy, sortAsc, filters, activeAdvancedFilter, statuses, allGameTags, hltbData, hltbTimeMode, achievementSummaries, details, reviews, steamRatings, protonDbSummaries, hideCollectionOnlyGames, currency, storeCountryCode, duplicateAppIds, delistedAppIds, installedLibraryReady, installedAppIdSet]);
+  }, [games, activeCategory, collections, familyApps, searchFilter, diaryEntries, removedFromDiary, sortBy, sortAsc, filters, activeAdvancedFilter, statuses, allGameTags, hltbData, hltbTimeMode, achievementSummaries, details, reviews, steamRatings, protonDbSummaries, hideCollectionOnlyGames, currency, storeCountryCode, duplicateAppIds, delistedAppIds, installedLibraryReady, installedAppIdSet]);
 
   const orderedIds = useMemo(() => filteredGames.map((g) => g.appid), [filteredGames]);
 

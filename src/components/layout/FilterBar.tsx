@@ -12,11 +12,60 @@ import { STATUS_META, type GameStatus } from "../../stores/statusStore";
 import { useTagsStore } from "../../stores/tagsStore";
 import { useHltbStore } from "../../stores/hltbStore";
 import { CaretDown, Funnel, SlidersHorizontal, X } from "@phosphor-icons/react";
-import { useT, type TranslationKey } from "../../lib/i18n";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { parseNaturalSearch } from "../../lib/naturalSearch";
+import { normalizeLocale, useT, type TranslationKey } from "../../lib/i18n";
 import { SelectMenu } from "../ui/SelectMenu";
 import { DialogOverlay } from "../ui/DialogOverlay";
 
 const STATUS_FILTER_OPTIONS: GameStatus[] = ["playing", "beaten", "completed", "abandoned"];
+
+export function NaturalSearchPreview({ it: italian }: { it?: boolean } = {}) {
+  const query = useGameStore((s) => s.searchQuery);
+  const setQuery = useGameStore((s) => s.setSearchQuery);
+  const scanReady = useGameStore((s) => s.installedLibraryReady);
+  const it = useSettingsStore((s) => italian ?? (normalizeLocale(s.language) === "it"));
+  const tr = (en: string, itText: string) => it ? itText : en;
+  const preview = useMemo(() => parseNaturalSearch(query, it), [query, it]);
+  const [conversion, setConversion] = useState<{ phrase: string; query: string } | null>(null);
+  const undo = conversion?.query === query ? conversion : null;
+  const nextQuery = preview?.query ?? undo?.phrase;
+  if (!nextQuery) return null;
+
+  const replaceQuery = (next: string) => {
+    setConversion(preview ? { phrase: query, query: next } : null);
+    setQuery(next);
+    document.querySelector<HTMLInputElement>("[data-search-input]")?.focus();
+  };
+  const missingScan = !scanReady && /(?:^|\s)installed:/i.test(preview?.query ?? "");
+  return (
+    <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 text-xs text-repressurizer-text">
+      {preview && (
+        <>
+          <span role="status" className="min-w-0 wrap-anywhere tabular-nums">
+            {preview.labels.join(", ")}
+            {preview.text && `, ${tr("text", "testo")} “${preview.text}”`}
+          </span>
+          {preview.needsData && (
+            <span className="text-repressurizer-text-muted">
+              {missingScan
+                ? tr("Installation scan unavailable", "Scansione installazioni non disponibile")
+                : tr("Missing values excluded", "Valori mancanti esclusi")}
+            </span>
+          )}
+        </>
+      )}
+      <button
+        type="button"
+        className="btn-press rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2 py-1 font-medium text-repressurizer-accent hover:border-repressurizer-accent focus-visible:outline-2 focus-visible:outline-repressurizer-accent"
+        title={nextQuery}
+        onClick={() => replaceQuery(nextQuery)}
+      >
+        {preview ? tr("Edit operators", "Modifica operatori") : tr("Restore phrase", "Ripristina frase")}
+      </button>
+    </div>
+  );
+}
 
 export function FilterBar() {
   const t = useT();
@@ -63,6 +112,7 @@ export function FilterBar() {
 
   return (
     <div className="flex items-center gap-2 border-b border-repressurizer-border-subtle bg-repressurizer-bg/50 px-4 py-1.5 flex-wrap">
+      <NaturalSearchPreview />
       <div className="flex items-center gap-1 shrink-0 text-repressurizer-text-faint">
         <Funnel size={13} weight={hasActiveFilters || hasSavedAdvancedFilter ? "fill" : "regular"} className={hasActiveFilters || hasSavedAdvancedFilter ? "text-repressurizer-accent" : ""} />
         <span className="text-[11px] uppercase tracking-wider font-medium">{t("filter.title")}</span>

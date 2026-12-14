@@ -12,7 +12,13 @@ const INTEGRATION_WRITE_LOCK_TIMEOUT: Duration = Duration::from_secs(60);
 const INTEGRATION_AUDIT_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(crate) fn app_data_dir() -> Option<PathBuf> {
-    dirs::data_dir().map(|dir| dir.join("Repressurizer"))
+    dirs::data_dir().map(|dir| {
+        dir.join(if option_env!("REPRESSURIZER_LOCAL_PREVIEW") == Some("1") {
+            "Repressurizer-Local-09"
+        } else {
+            "Repressurizer"
+        })
+    })
 }
 
 pub(crate) fn validate_app_data_key(key: &str) -> Result<(), String> {

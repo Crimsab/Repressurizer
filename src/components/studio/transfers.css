@@ -1,0 +1,65 @@
+.rp-transfers {
+  accent-color: var(--color-repressurizer-accent);
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rp-transfers :is(.rp-row, .rp-panel, .rp-tabs, label) {
+  min-width: 0;
+}
+.rp-transfers :is(button, input, select):focus-visible {
+  outline: 2px solid var(--color-repressurizer-accent);
+  outline-offset: 2px;
+}
+.rp-transfers .rp-row, .rp-transfers .rp-tabs {
+  flex-wrap: wrap;
+}
+.rp-transfers .rp-field {
+  min-width: 0;
+  max-width: 100%;
+  width: auto;
+}
+.rp-transfers search .rp-field {
+  max-width: min(100%, 14rem);
+}
+.rp-transfers .rp-transfer-search {
+  flex: 1 1 8rem;
+}
+.rp-transfers .rp-transfer-game {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.rp-transfers label.rp-transfer-game, .rp-transfers .rp-transfer-match {
+  cursor: pointer;
+  flex-wrap: nowrap;
+}
+.rp-transfers .rp-transfer-match {
+  flex: 0 1 14rem;
+}
+.rp-transfers .rp-transfer-source {
+  display: block;
+  margin-top: 4px;
+}
+.rp-transfers .rp-transfer-cover {
+  flex: 0 0 72px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.rp-transfers .rp-transfer-stores {
+  max-width: min(100%, 14rem);
+}
+.rp-transfers .rp-transfer-pages {
+  font-variant-numeric: tabular-nums;
+}
+.rp-transfers [role="alert"] {
+  color: var(--color-repressurizer-warning);
+}
+@container (max-width: 440px) {
+  .rp-transfers .rp-field {
+    font-size: 1rem;
+  }
+  .rp-transfers .rp-row .rp-end {
+    margin-inline-start: 0;
+  }
+}

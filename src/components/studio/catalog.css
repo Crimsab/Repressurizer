@@ -1,0 +1,46 @@
+.rp-catalog {
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rp-catalog .cat-layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 30%) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.rp-catalog :is(.cat-grow, .rp-panel, .rp-row, .rp-field) { min-width: 0; }
+.rp-catalog .cat-grow { flex: 1 1 100px; }
+.rp-catalog :is(.rp-row, .rp-tabs) { flex-wrap: wrap; }
+.rp-catalog label :is(input, textarea) { display: block; width: 100%; margin-top: 4px; }
+.rp-catalog label input[type="checkbox"] { width: auto; margin: 0; }
+.rp-catalog textarea { resize: vertical; font-family: var(--font-mono); }
+.rp-catalog .cat-tools { gap: 4px; flex-wrap: nowrap; margin-inline-start: auto; }
+.rp-catalog .cat-cover { flex: none; width: 80px; height: 40px; overflow: hidden; border-radius: 4px; }
+.rp-catalog .cat-preview { width: 144px; max-height: 92px; object-fit: contain; }
+.rp-catalog .cat-change { padding-block: 4px; }
+.rp-catalog .cat-list > div { padding-block: 12px; }
+.rp-catalog .cat-list > div + div { border-top: 1px solid var(--color-repressurizer-border); }
+.rp-catalog .cat-scroll { max-height: 320px; overflow-y: auto; }
+.rp-catalog .cat-nav { max-height: 54vh; overflow-y: auto; }
+.rp-catalog .cat-nav .rp-row {
+  width: 100%;
+  border-radius: 6px;
+  padding: 8px;
+  text-align: start;
+}
+.rp-catalog .cat-link { text-align: start; font-weight: 500; }
+.rp-catalog .cat-icon { padding: 8px; font-size: 16px; }
+.rp-catalog .cat-nav [aria-pressed="true"], .rp-catalog .cat-icon[aria-pressed="true"] {
+  color: var(--color-repressurizer-accent-hover);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.rp-catalog :is(.cat-list,.cat-nav):empty { display: none; }
+@media (hover: hover) {
+  .rp-catalog .cat-nav .rp-row:hover { background: var(--color-repressurizer-surface-hover); }
+  .rp-catalog .cat-link:hover { text-decoration: underline; }
+}
+@container (max-width: 740px) {
+  .rp-catalog .cat-layout { grid-template-columns: minmax(0, 1fr); }
+  .rp-catalog .cat-nav { max-height: 180px; }
+}

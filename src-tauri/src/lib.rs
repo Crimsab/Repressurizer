@@ -17,6 +17,7 @@ mod io_task;
 mod native_crash;
 mod portable_update;
 mod runtime_cache;
+mod save_vault;
 mod updater;
 #[cfg(test)]
 use app_data::validate_app_data_key;
@@ -1202,6 +1203,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            save_vault::save_vault,
             detector::detect_steam,
             detector::detect_steam_at,
             collections::load_collections,

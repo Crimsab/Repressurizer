@@ -648,6 +648,10 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
                 aria-label={t("toolbar.more")}
                 className="absolute right-0 top-full z-50 mt-1.5 w-56 rounded-xl border border-repressurizer-border bg-repressurizer-surface p-1.5 shadow-pop"
               >
+                <button type="button" role="menuitem" className="flex w-full rounded-lg px-3 py-2 text-sm hover:bg-repressurizer-surface-hover"
+                  onClick={() => { setShowMoreTools(false); window.dispatchEvent(new Event("repressurizer-studio")); }}>
+                  {useSettingsStore.getState().language === "it" ? "Scaffali e strumenti" : "Shelves & tools"}
+                </button>
                 {orderedTools.map(({ key, label, Icon, open, loader, badge }) => (
                   <button
                     key={key}

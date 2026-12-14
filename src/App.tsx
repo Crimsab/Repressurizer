@@ -285,7 +285,15 @@ function ErrorScreen({
   );
 }
 
+const Studio = lazy(() => import("./components/studio/Studio"));
 function AppContent() {
+  const [studio, setStudio] = useState(false);
+  const language = useSettingsStore(s => s.language);
+  useEffect(() => {
+    const show = () => setStudio(true);
+    window.addEventListener("repressurizer-studio", show);
+    return () => window.removeEventListener("repressurizer-studio", show);
+  }, []);
   const settings = useSettingsStore(useShallow((state) => ({
     setupComplete: state.setupComplete,
     apiKey: state.apiKey,
@@ -426,6 +434,10 @@ function AppContent() {
   };
 
   checkForUpdatesRef.current = async (notify = false) => {
+    if (import.meta.env.VITE_LOCAL_PREVIEW === "1") {
+      if (notify) useToastStore.getState().info("Offline preview · Aggiornamenti disattivati");
+      return;
+    }
     if (startupContext?.updaterCanInstall === false) {
       if (notify) toast.getState().info(t(manualUpdateMessageKey(startupContext.updaterKind)));
       return;
@@ -1250,6 +1262,11 @@ function AppContent() {
         }}
       />
     );
+  } else if (studio) {
+    const account = settings.steamId64 || settings.steamId3 || "local";
+    mainContent = <Suspense fallback={<LoadingScreen />}>
+      <Studio key={account} account={account} it={language === "it"} onClose={() => setStudio(false)} />
+    </Suspense>;
   } else {
     mainContent = (
       <>

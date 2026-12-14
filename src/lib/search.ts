@@ -2,19 +2,28 @@ import type { OwnedGame, GameDetails, AchievementSummary, HltbTimeMode } from ".
 import type { GameStatus } from "../stores/statusStore";
 import type { GameReview } from "../stores/reviewStore";
 import type { FamilyLibraryApp, HltbData, ProtonDbSummary } from "./tauri";
+import { parseNaturalSearch, searchTokens } from "./naturalSearch";
 import { getHltbHours } from "./hltb";
 import { bestAvailableReleaseDate } from "./releaseDates";
 import { matchesProtonDbFilter, normalizeProtonDbTier, type ProtonDbTier } from "./protondb";
 
 type PlatformKey = "windows" | "mac" | "linux";
 
+type Minimum = "minHours" | "minHltbHours" | "minRating" | "minMetacritic" | "minAchievementPct";
+type Maximum = "maxHours" | "maxHltbHours" | "maxRating" | "maxMetacritic" | "maxAchievementPct";
+
 interface NumericFilter {
+  excludeMin?: boolean;
+  excludeMax?: boolean;
   min?: number;
   max?: number;
 }
 
 export interface SearchFilter {
   text: string;
+  exclusive?: Partial<Record<Minimum | Maximum, boolean>>;
+  installed?: boolean;
+  deck?: "verified" | "playable" | "compatible" | "unsupported";
   nameRegex?: RegExp;
   invalidRegex?: boolean;
   appId?: NumericFilter;
@@ -47,6 +56,8 @@ export interface SearchFilter {
 }
 
 export interface MatchContext {
+  /** Absent until the local installation scan has completed. */
+  installedAppIds?: ReadonlySet<number>;
   hltbData?: Record<number, HltbData>;
   hltbTimeMode?: HltbTimeMode;
   achievements?: Record<number, AchievementSummary>;
@@ -83,10 +94,10 @@ function parseNumericFilter(value: string): NumericFilter | undefined {
   if (!Number.isFinite(n)) return undefined;
 
   switch (op[1]) {
-    case ">":
+    case ">": return { min: n, excludeMin: true };
     case ">=":
       return { min: n };
-    case "<":
+    case "<": return { max: n, excludeMax: true };
     case "<=":
       return { max: n };
     case "=":
@@ -98,13 +109,31 @@ function parseNumericFilter(value: string): NumericFilter | undefined {
 function applyNumericFilter(
   target: SearchFilter,
   value: string,
-  minKey: "minHours" | "minHltbHours" | "minRating" | "minMetacritic" | "minAchievementPct",
-  maxKey: "maxHours" | "maxHltbHours" | "maxRating" | "maxMetacritic" | "maxAchievementPct"
+  minKey: Minimum,
+  maxKey: Maximum
 ) {
   const parsed = parseNumericFilter(value);
   if (!parsed) return;
-  if (parsed.min !== undefined) target[minKey] = parsed.min;
-  if (parsed.max !== undefined) target[maxKey] = parsed.max;
+  if (parsed.min !== undefined) {
+    target[minKey] = parsed.min;
+    if (parsed.excludeMin) (target.exclusive ??= {})[minKey] = true;
+    else if (target.exclusive) delete target.exclusive[minKey];
+  }
+  if (parsed.max !== undefined) {
+    target[maxKey] = parsed.max;
+    if (parsed.excludeMax) (target.exclusive ??= {})[maxKey] = true;
+    else if (target.exclusive) delete target.exclusive[maxKey];
+  }
+}
+
+function matchesBounds(value: number | null | undefined, filter: SearchFilter, minKey: Minimum, maxKey: Maximum): boolean {
+  const min = filter[minKey];
+  const max = filter[maxKey];
+  if (min == null && max == null) return true;
+  if (value == null || !Number.isFinite(value)) return false;
+  if (min != null && (value < min || (value === min && filter.exclusive?.[minKey]))) return false;
+  if (max != null && (value > max || (value === max && filter.exclusive?.[maxKey]))) return false;
+  return true;
 }
 
 function parseRegexToken(token: string): RegExp | null {
@@ -127,8 +156,11 @@ export function extractReleaseYear(releaseDate: string | null | undefined): numb
 export function extractReleaseTimestamp(releaseDate: string | null | undefined): number | null {
   if (!releaseDate) return null;
   const iso = releaseDate.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
-  const parsed = iso ? Date.parse(`${iso}T00:00:00Z`) : Date.parse(releaseDate);
-  return Number.isFinite(parsed) ? parsed : null;
+  if (iso) return parseDateValue(iso);
+  // Steam's human-readable dates describe calendar days, not local instants.
+  const day = new Date(releaseDate);
+  if (!Number.isFinite(day.getTime())) return null;
+  return Date.UTC(day.getFullYear(), day.getMonth(), day.getDate());
 }
 
 function parseDateValue(value: string): number | null {
@@ -152,10 +184,10 @@ function parseDateFilter(value: string): NumericFilter | undefined {
   if (date == null) return undefined;
 
   switch (op[1]) {
-    case ">":
+    case ">": return { min: date, excludeMin: true };
     case ">=":
       return { min: date };
-    case "<":
+    case "<": return { max: date, excludeMax: true };
     case "<=":
       return { max: date };
     case "=":
@@ -167,8 +199,8 @@ function parseDateFilter(value: string): NumericFilter | undefined {
 function matchesNumeric(value: number | null | undefined, filter: NumericFilter | undefined): boolean {
   if (!filter) return true;
   if (value == null || !Number.isFinite(value)) return false;
-  if (filter.min !== undefined && value < filter.min) return false;
-  if (filter.max !== undefined && value > filter.max) return false;
+  if (filter.min !== undefined && (value < filter.min || (value === filter.min && filter.excludeMin))) return false;
+  if (filter.max !== undefined && (value > filter.max || (value === filter.max && filter.excludeMax))) return false;
   return true;
 }
 
@@ -178,15 +210,24 @@ export function normalizeSearchText(value: string): string {
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/\b(?:[a-zA-Z]\.){3,}/g, (match) => match.replace(/\./g, ""))
     .replace(/&/g, " and ")
-    .replace(/[^a-zA-Z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .toLowerCase()
     .trim()
     .replace(/\s+/g, " ");
 }
 
+// Zustand replaces games, metadata and tag lists on edits. Weak keys let a
+// previous profile go out of scope without retaining its index.
+const libraryText = new WeakMap<OwnedGame, {
+  details?: GameDetails; tags?: string[]; status: GameStatus; name: string;
+  local?: boolean; text: string;
+}>();
+const normalizedQueries = new WeakMap<SearchFilter, { source: string; text: string }>();
+
 function matchesSearchText(target: string, query: string): boolean {
   if (!query) return true;
   if (target.includes(query)) return true;
+  if (!query.includes(" ")) return false;
   return query.split(" ").every((token) => target.includes(token));
 }
 
@@ -200,7 +241,8 @@ function matchesSearchText(target: string, query: string): boolean {
 export function parseSearchQuery(query: string): SearchFilter {
   const filter: SearchFilter = { text: "" };
   const textParts: string[] = [];
-  const tokens = query.match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
+  const canonical = parseNaturalSearch(query)?.query ?? query;
+  const tokens = searchTokens(canonical);
 
   for (const token of tokens) {
     if (token.startsWith("/")) {
@@ -301,6 +343,16 @@ export function parseSearchQuery(query: string): SearchFilter {
         if (platform === "linux" || platform === "steamdeck" || platform === "deck") filter.platform = "linux";
         break;
       }
+      case "installed":
+        filter.installed = parseBoolean(value);
+        break;
+      case "deck": {
+        const status = value.toLowerCase();
+        if (status === "verified" || status === "playable" || status === "compatible" || status === "unsupported") {
+          filter.deck = status;
+        }
+        break;
+      }
       case "family":
         filter.family = parseBoolean(value);
         break;
@@ -348,27 +400,11 @@ export function matchesFilter(
   if (filter.invalidRegex) return false;
 
   const gameStatus = statuses[game.appid] ?? "none";
-  const searchableName = normalizeSearchText(
-    [
-      game.name,
-      details?.name,
-      game.appid,
-      game.is_collection_only ? "local only collection only" : "",
-      gameStatus !== "none" ? gameStatus : "",
-      ...(details?.genres ?? []),
-      ...(details?.tags ?? []),
-      ...(details?.categories ?? []),
-      ...(details?.developers ?? []),
-      ...(details?.publishers ?? []),
-      ...(details?.supported_languages ?? []),
-      ...Object.entries(details?.platforms ?? {})
-        .filter(([, supported]) => supported)
-        .map(([platform]) => platform),
-      ...(tags[game.appid] ?? []),
-    ].join(" ")
-  );
-  const searchText = normalizeSearchText(filter.text);
-  if (!matchesSearchText(searchableName, searchText)) return false;
+  if (filter.installed !== undefined && context.installedAppIds?.has(game.appid) !== filter.installed) return false;
+  if (filter.deck) {
+    const status = details?.deck_status;
+    if (filter.deck === "compatible" ? status !== "verified" && status !== "playable" : status !== filter.deck) return false;
+  }
   if (filter.nameRegex) {
     filter.nameRegex.lastIndex = 0;
     if (!filter.nameRegex.test(`${game.name} ${details?.name ?? ""}`.trim())) return false;
@@ -380,7 +416,11 @@ export function matchesFilter(
   }
 
   if (filter.category) {
-    if (!details?.categories.some((c) => c.toLowerCase().includes(filter.category!))) return false;
+    const category = filter.category;
+    if (!details?.categories.some((c) => {
+      const value = c.toLowerCase();
+      return value.includes(category) || (category === "local co-op" && value === "shared/split screen co-op");
+    })) return false;
   }
 
   if (filter.status) {
@@ -389,15 +429,12 @@ export function matchesFilter(
 
   if (filter.diaryStatus && context.diaryStatuses?.[game.appid] !== filter.diaryStatus) return false;
 
-  const hours = game.playtime_forever / 60;
-  if (filter.minHours != null && hours < filter.minHours) return false;
-  if (filter.maxHours != null && hours > filter.maxHours) return false;
+  // Collection-only placeholders carry a synthetic zero, not recorded playtime.
+  if (!matchesBounds(game.is_collection_only ? null : game.playtime_forever / 60, filter, "minHours", "maxHours")) return false;
 
   if (filter.minHltbHours != null || filter.maxHltbHours != null) {
-    const hltbHours = getHltbHours(context.hltbData?.[game.appid], context.hltbTimeMode ?? "main_story");
-    if (hltbHours == null) return false;
-    if (filter.minHltbHours != null && hltbHours < filter.minHltbHours) return false;
-    if (filter.maxHltbHours != null && hltbHours > filter.maxHltbHours) return false;
+    const hours = getHltbHours(context.hltbData?.[game.appid], context.hltbTimeMode ?? "main_story");
+    if (hours == null || hours <= 0 || !matchesBounds(hours, filter, "minHltbHours", "maxHltbHours")) return false;
   }
 
   if (filter.tag) {
@@ -413,27 +450,20 @@ export function matchesFilter(
     if (!details?.publishers.some((p) => p.toLowerCase().includes(filter.pub!))) return false;
   }
 
-  const releaseDate = bestAvailableReleaseDate(details);
-  if (!matchesNumeric(extractReleaseTimestamp(releaseDate), filter.releaseDate)) return false;
-  if (!matchesNumeric(extractReleaseYear(releaseDate), filter.releaseYear)) return false;
-
-  const personalRating = reviews[game.appid]?.rating ?? 0;
-  if (filter.minRating != null && personalRating < filter.minRating) return false;
-  if (filter.maxRating != null && personalRating > filter.maxRating) return false;
-
-  if (filter.minMetacritic != null || filter.maxMetacritic != null) {
-    const metacritic = details?.metacritic_score ?? null;
-    if (metacritic == null) return false;
-    if (filter.minMetacritic != null && metacritic < filter.minMetacritic) return false;
-    if (filter.maxMetacritic != null && metacritic > filter.maxMetacritic) return false;
+  if (filter.releaseDate || filter.releaseYear) {
+    const releaseDate = bestAvailableReleaseDate(details);
+    if (filter.releaseDate && !matchesNumeric(extractReleaseTimestamp(releaseDate), filter.releaseDate)) return false;
+    if (filter.releaseYear && !matchesNumeric(extractReleaseYear(releaseDate), filter.releaseYear)) return false;
   }
+
+  if (!matchesBounds(reviews[game.appid]?.rating, filter, "minRating", "maxRating")) return false;
+  if (!matchesBounds(details?.metacritic_score, filter, "minMetacritic", "maxMetacritic")) return false;
 
   if (filter.minAchievementPct != null || filter.maxAchievementPct != null) {
     const summary = context.achievements?.[game.appid];
     if (!summary || summary.total <= 0) return false;
     const pct = (summary.achieved / summary.total) * 100;
-    if (filter.minAchievementPct != null && pct < filter.minAchievementPct) return false;
-    if (filter.maxAchievementPct != null && pct > filter.maxAchievementPct) return false;
+    if (!matchesBounds(pct, filter, "minAchievementPct", "maxAchievementPct")) return false;
   }
 
   if (filter.platform && !details?.platforms[filter.platform]) return false;
@@ -463,10 +493,44 @@ export function matchesFilter(
     if (!matchesProtonDbFilter(context.protonDb?.[game.appid], filter.protonDb)) return false;
   }
 
-  return true;
+  // Build and normalize the metadata string only for surviving text searches.
+  if (!filter.text) return true;
+  let query = normalizedQueries.get(filter);
+  if (!query || query.source !== filter.text) {
+    query = { source: filter.text, text: normalizeSearchText(filter.text) };
+    normalizedQueries.set(filter, query);
+  }
+  const gameTags = tags[game.appid];
+  const cached = libraryText.get(game);
+  if (cached && cached.details === details && cached.status === gameStatus && cached.tags === gameTags &&
+      cached.name === game.name && cached.local === game.is_collection_only) {
+    return matchesSearchText(cached.text, query.text);
+  }
+  const searchableName = normalizeSearchText(
+    [
+      game.name,
+      details?.name,
+      game.appid,
+      game.is_collection_only ? "local only collection only" : "",
+      gameStatus !== "none" ? gameStatus : "",
+      ...(details?.genres ?? []),
+      ...(details?.tags ?? []),
+      ...(details?.categories ?? []),
+      ...(details?.developers ?? []),
+      ...(details?.publishers ?? []),
+      ...(details?.supported_languages ?? []),
+      ...Object.entries(details?.platforms ?? {})
+        .filter(([, supported]) => supported)
+        .map(([platform]) => platform),
+      ...(tags[game.appid] ?? []),
+    ].join(" ")
+  );
+  libraryText.set(game, { details, tags: gameTags, status: gameStatus, name: game.name,
+    local: game.is_collection_only, text: searchableName });
+  return matchesSearchText(searchableName, query.text);
 }
 
 /** Check if a query string contains any advanced filters */
 export function hasAdvancedFilters(query: string): boolean {
-  return /(^|\s)\/.+\/[dgimsuvy]*($|\s)|\b(appid|app|id|genre|cat|category|status|diary|diarystatus|diary-status|hours|playtime|hltb|hltbmain|tag|dev|developer|pub|publisher|year|released|release|date|rating|myrating|meta|metacritic|ach|achievement|achievements|platform|family|duplicate|duplicates|dupe|missing|metadata|delisted|protondb|proton):/i.test(query);
+  return /(^|\s)\/.+\/[dgimsuvy]*($|\s)|\b(appid|app|id|genre|cat|category|status|diary|diarystatus|diary-status|hours|playtime|hltb|hltbmain|tag|dev|developer|pub|publisher|year|released|release|date|rating|myrating|meta|metacritic|ach|achievement|achievements|platform|installed|deck|family|duplicate|duplicates|dupe|missing|metadata|delisted|protondb|proton):/i.test(query) || parseNaturalSearch(query) !== null;
 }
