@@ -5,6 +5,14 @@ reviewing changes, moving data between devices, and planning storage. They use
 cached data where possible and keep missing or stale values visible. The tools
 are independent: opening a planner or a preview does not write Steam files.
 
+## Find a tool
+
+Open **More tools** (the three dots on the toolbar) or press **Ctrl+K**.
+Searching for `Playnite` opens **Import games**, and `Wrapped` opens the recap
+inside **Progress**. Use the pin beside a tool to keep it on the toolbar.
+
+![More tools with search, grouped actions and toolbar pins](../assets/screenshots/library-tools.png)
+
 ## Session Planner and Tonight Queue
 
 Open **Session Planner** to combine time, device, input, game mode, session

@@ -4,16 +4,21 @@ import { open as openPath } from "@tauri-apps/plugin-shell";
 import { useT } from "../../lib/i18n";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useGgDealsStore } from "../../stores/ggDealsStore";
+import { ggDealsRegionForCountry } from "../../lib/ggDeals";
 import { ToggleRow } from "./SettingsControls";
 
 export function GgDealsSettingsSection({
+  onCountry,
   onSaved,
   showHeading = true,
 }: {
+  onCountry: () => void;
   onSaved: (message: string) => void;
   showHeading?: boolean;
 }) {
   const t = useT();
+  const country = useSettingsStore((state) => state.storeCountryCode);
+  const [linkFailed, setLinkFailed] = useState(false);
   const enabled = useSettingsStore((state) => state.ggDealsEnabled);
   const savedApiKey = useSettingsStore((state) => state.ggDealsApiKey);
   const setSettings = useSettingsStore((state) => state.setSettings);
@@ -23,9 +28,10 @@ export function GgDealsSettingsSection({
 
   const saveApiKey = () => {
     const trimmed = apiKey.trim();
+    if (trimmed === savedApiKey) return;
     setSettings({ ggDealsApiKey: trimmed });
     useGgDealsStore.getState().clear();
-    onSaved(t("settings.ggDeals.saved"));
+    onSaved(trimmed ? t("settings.ggDeals.saved") : t("settings.integration.keyRemoved"));
   };
 
   return (
@@ -43,8 +49,16 @@ export function GgDealsSettingsSection({
         onChange={(ggDealsEnabled) => setSettings({ ggDealsEnabled })}
       />
 
-      {enabled && (
-        <div className="space-y-3 rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg px-4 py-3">
+      {(enabled || Boolean(savedApiKey)) && (
+        <div className="space-y-3">
+          {enabled && !ggDealsRegionForCountry(country) && (
+            <p role="status" className="text-xs text-repressurizer-text-muted">
+              {t("settings.ggDeals.unsupportedRegion")}{" "}
+              <button type="button" className="focus-ring text-repressurizer-accent hover:underline" onClick={onCountry}>
+                {t("settings.storeCountry")} {country}
+              </button>
+            </p>
+          )}
           <div>
             <label className="mb-1.5 block text-xs text-repressurizer-text-muted" htmlFor="gg-deals-api-key">
               {t("settings.ggDeals.apiKey")}
@@ -58,28 +72,39 @@ export function GgDealsSettingsSection({
                   value={apiKey}
                   onChange={(event) => setApiKey(event.target.value)}
                   autoComplete="off"
-                  className="h-10 w-full rounded-lg border border-repressurizer-border bg-repressurizer-surface pl-9 pr-3 text-sm text-repressurizer-text transition-colors focus:border-repressurizer-accent focus:outline-none"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && apiKey.trim() && !event.nativeEvent.isComposing) saveApiKey();
+                  }}
+                  className="h-10 w-full rounded-lg border border-repressurizer-border bg-repressurizer-surface pl-9 pr-3 text-base sm:text-sm text-repressurizer-text transition-colors focus:border-repressurizer-accent focus-ring"
                 />
               </div>
               <button
                 type="button"
+                disabled={apiKey.trim() === savedApiKey}
                 onClick={saveApiKey}
-                className="btn-press h-10 shrink-0 rounded-lg bg-repressurizer-accent px-4 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover"
+                className="btn-press disabled:opacity-50 h-10 shrink-0 rounded-lg bg-repressurizer-accent px-4 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover"
               >
-                {t("settings.apiKey.save")}
+                {apiKey.trim() || !savedApiKey ? t("settings.apiKey.save") : t("common.delete")}
               </button>
             </div>
           </div>
-          <p className="text-xs leading-relaxed text-repressurizer-text-faint">
+          {apiKey.trim() !== savedApiKey && (
+            <p role="status" className="text-xs text-repressurizer-text-muted">{t("statusbar.unsaved")}</p>
+          )}
+          <p className="text-xs leading-relaxed text-repressurizer-text-muted">
             {t("settings.ggDeals.terms")}
           </p>
           <button
             type="button"
-            onClick={() => void openPath("https://gg.deals/api/")}
+            onClick={() => {
+              setLinkFailed(false);
+              void openPath("https://gg.deals/api/").catch(() => setLinkFailed(true));
+            }}
             className="text-xs font-medium text-repressurizer-accent transition-colors hover:text-repressurizer-accent-hover"
           >
             {t("settings.ggDeals.getKey")}
           </button>
+          {linkFailed && <p role="alert" className="text-xs text-repressurizer-danger">{t("settings.integration.openFailed")}</p>}
         </div>
       )}
     </div>

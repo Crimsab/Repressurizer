@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { libraryTools, openLibraryTool, toolAliases, toolDestination } from "../studio/libraryTools";
 import { createPortal } from "react-dom";
 import {
   Backpack,
@@ -34,6 +35,7 @@ interface PaletteItem {
   id: string;
   group: PaletteGroup;
   label: string;
+  alias?: string;
   icon?: ReactNode;
   appId?: number;
   run: () => void;
@@ -55,6 +57,7 @@ export function CommandPalette() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        if (document.querySelector("[data-library-tool],dialog[open]")) return;
         event.preventDefault();
         setOpen((current) => !current);
       }
@@ -79,7 +82,8 @@ export function CommandPalette() {
     if (!open) return;
     setQuery("");
     setActive(0);
-    window.setTimeout(() => inputRef.current?.focus(), 0);
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
   }, [open]);
 
   const openTool = (tool: string) => {
@@ -87,6 +91,7 @@ export function CommandPalette() {
   };
 
   const items = useMemo<PaletteItem[]>(() => {
+    if (!open) return [];
     const prefix = query.startsWith("#") ? "games" : null;
     const normalized = (prefix ? query.slice(1) : query).trim().toLocaleLowerCase();
     const match = (label: string) => !normalized || label.toLocaleLowerCase().includes(normalized);
@@ -119,6 +124,10 @@ export function CommandPalette() {
       { id: "tool-packs", group: "tools", label: t("toolbar.communityPacks"), icon: <Package size={14} />, run: () => openTool("community-packs") },
       { id: "tool-health", group: "tools", label: t("toolbar.metadataHealth"), icon: <Pulse size={14} />, run: () => openTool("metadata-health") },
       { id: "tool-friends", group: "tools", label: t("toolbar.friendCompare"), icon: <UsersThree size={14} />, run: () => openTool("friends") },
+      ...libraryTools.map(([id, Icon]) => ({
+        id: "library-" + id, group: "tools" as const, label: t(`library.${id}`), alias: toolAliases(id),
+        icon: <Icon size={14} />, run: () => openLibraryTool(id, toolDestination(id, normalized)),
+      })),
       { id: "tool-timeline", group: "tools", label: t("toolbar.timeline"), icon: <CalendarBlank size={14} />, run: () => openTool("timeline") },
     ];
     const gameItems: PaletteItem[] =
@@ -136,8 +145,8 @@ export function CommandPalette() {
             }));
 
     const all = [...views, ...tools, ...gameItems];
-    return all.filter((item) => (prefix ? item.group === prefix : match(item.label)));
-  }, [collections, games, query, setActiveCategory, t]);
+    return all.filter((item) => (prefix ? item.group === prefix : match(item.label) || !!item.alias && match(item.alias)));
+  }, [open, collections, games, query, setActiveCategory, t]);
 
   const flatItems = items;
 
@@ -184,6 +193,7 @@ export function CommandPalette() {
               setActive(0);
             }}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
               if (event.key === "ArrowDown") {
                 event.preventDefault();
                 setActive((current) => Math.min(flatItems.length - 1, current + 1));

@@ -41,20 +41,44 @@ with a Rust backend and a React interface.
 | Create, rename, merge, color, and bulk-edit collections. | Cache Steam details, tags, Deck compatibility, reviews, prices, achievements, HLTB times, and Steam Family entries. | Preview collection changes and create automatic backups before local writes. |
 | Search with text, regex, and structured filters. | Build AutoCat rules from genres, tags, year, playtime, platforms, publishers, and more. | Restore backups and export redacted diagnostics when something goes wrong. |
 
-## Plan, review, and recover
-
-The current release adds an explainable Session Planner and temporary Tonight
-Queue; a deduplicated Library Changes Inbox; AutoCat Rule Inspector; Collection
-Time Machine with three-way conflict resolution; portable profiles and safe
-folder sync; Storage Planner and Pack My Deck; declarative Community Rule Packs;
-and provider/per-game metadata health. Every mutating flow keeps a preview,
-backup, history, or undo path close to the action.
-
-[Read the planning and maintenance guide](https://crimsab.github.io/Repressurizer/user-guide/planning-and-maintenance/).
-
 Repressurizer does not edit your Steam account remotely. Collection saves are
 local file writes. Metadata fetches and automation exports are separate network
 operations.
+
+## What's new in 1.0.0
+
+The classic library stays in place. Open **More tools** on the toolbar to
+search for a tool or pin it for quick access.
+
+- **Save a search.** Try `Installed games I can finish in under 9 hours` in
+  the library search box. This uses cached HowLongToBeat estimates. Choose
+  **Save search**, name the smart collection, then select **Save smart collection**.
+  Reopen it under **More tools → Folders and collections**.
+- **Review collection changes.** Use **AutoCat from examples** to suggest
+  games based on a static collection. Preview edits in **Library Doctor**
+  or compare earlier versions in **Change history**. Restoring a collection
+  updates the local draft until you save it to Steam.
+- **Explore your library.** Browse **Shelves**, check series and DLC in
+  **Catalog**, or open **Progress → Wrapped** for a recap. Use **Import games**
+  to preview and import game lists from other platforms locally.
+
+### Back up and restore game saves
+
+In the desktop app, open **More tools** and select **Save files** under
+**Manage**. Select a game, click **Choose folder**, and pick only that game's
+save folder. Use **Create backup** for a one-time local copy. Each backup
+can contain up to 1,024 files totaling at most 64 MiB.
+
+**Automatic backups** are off by default. Select **Turn on** for each game
+you want to back up (up to 32 per account). While Repressurizer is open, it
+backs up changes once files are stable, at most once every five minutes per
+game. It keeps up to 10 automatic copies per save folder (256 MiB total).
+
+**Restores are manual.** Close the game and pause cloud sync. Choose
+**Preview restore** and check the **Create**, **Replace**, and **Delete**
+lists. Restoring removes files in the selected folder that are missing from
+the backup. Select **Restore backup** and confirm. Repressurizer makes a
+safety copy before changing any files. You can't restore into Steam folders.
 
 ## Download
 

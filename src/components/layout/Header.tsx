@@ -15,13 +15,15 @@ import { useLibraryInboxStore } from "../../stores/libraryInboxStore";
 import { isSteamRunning, loadCollections, saveCollections, saveShortcuts } from "../../lib/tauri";
 import { analyzeThreeWayCollectionMerge, type ThreeWayMergeAnalysis } from "../../lib/collectionConflictResolver";
 import { buildSavePreview, type SavePreview } from "../../lib/savePreview";
-import { hasAdvancedFilters } from "../../lib/search";
+import { LibrarySearch } from "./LibrarySearch";
+import { LibraryDisplayMenu } from "../games/LibraryDisplayMenu";
+import { ToolMenu } from "./ToolMenu";
 import { useT, type TranslationKey } from "../../lib/i18n";
-import { type ToolbarToolId } from "../../lib/toolbarTools";
+import { pinnedSettings, type ToolbarToolId } from "../../lib/toolbarTools";
+import { libraryTools, openLibraryTool, type LibraryToolId } from "../studio/libraryTools";
 import { DialogOverlay } from "../ui/DialogOverlay";
 import { Tooltip } from "../ui/Tooltip";
 import {
-  MagnifyingGlass,
   SquaresFour,
   List,
   SortAscending,
@@ -62,6 +64,7 @@ import {
   Pulse,
 } from "@phosphor-icons/react";
 
+const LibraryTool = lazy(() => import("../studio/LibraryTool"));
 const loadSettingsPage = () => import("../settings/SettingsPage").then((m) => ({ default: m.SettingsPage }));
 const loadExportDialog = () => import("../export/ExportDialog").then((m) => ({ default: m.ExportDialog }));
 const loadAutoCategorizeDialog = () => import("../categories/auto-categorize/AutoCategorizeDialog").then((m) => ({ default: m.AutoCategorizeDialog }));
@@ -150,8 +153,8 @@ interface HeaderProps {
 }
 
 export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
-  const searchQuery = useGameStore((s) => s.searchQuery);
-  const setSearchQuery = useGameStore((s) => s.setSearchQuery);
+  const shelves = useCategoryStore(s => s.activeCategory === "shelves");
+  const [libraryTool, setLibraryTool] = useState<{ id: LibraryToolId; seed?: string } | null>(null);
   const viewMode = useGameStore((s) => s.viewMode);
   const setViewMode = useGameStore((s) => s.setViewMode);
   const sortBy = useGameStore((s) => s.sortBy);
@@ -214,6 +217,17 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
   const [showCommunityPacks, setShowCommunityPacks] = useState(false);
   const [showMetadataHealth, setShowMetadataHealth] = useState(false);
   const [showMoreTools, setShowMoreTools] = useState(false);
+  useEffect(() => {
+    const handleTool = (event: Event) => {
+      const request = (event as CustomEvent<{id: LibraryToolId; seed?: string}>).detail;
+      if (!request || !libraryTools.some(([id]) => id === request.id)) return;
+      setShowMoreTools(false);
+      if (request.id === "shelves") setActiveCategory("shelves");
+      else setLibraryTool(request);
+    };
+    window.addEventListener("repressurizer-library-tool", handleTool);
+    return () => window.removeEventListener("repressurizer-library-tool", handleTool);
+  }, [setActiveCategory]);
   const [toolbarContextKey, setToolbarContextKey] = useState<ToolbarToolId | null>(null);
   const [showSavePreview, setShowSavePreview] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -228,6 +242,10 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
   const inboxUnread = inboxEvents.filter((event) => event.status === "unread" || (event.status === "snoozed" && (event.snoozedUntil ?? 0) <= Date.now())).length;
 
   const secondaryTools = [
+    ...libraryTools.map(([id, Icon]) => ({
+      key:id, label:t(`library.${id}`), Icon, open:()=>openLibraryTool(id),
+      loader:()=>import("../studio/LibraryTool"), badge:0,
+    })),
     { key: "inbox", label: t("toolbar.inbox"), Icon: BellSimple, open: () => setShowInbox(true), loader: loadLibraryChangesInbox, badge: inboxUnread },
     { key: "time-machine", label: t("toolbar.timeMachine"), Icon: ClockCounterClockwise, open: () => setShowTimeMachine(true), loader: loadCollectionTimeMachine, badge: 0 },
     { key: "profiles", label: t("toolbar.profiles"), Icon: UserCircle, open: () => setShowProfiles(true), loader: loadProfileManager, badge: 0 },
@@ -259,7 +277,8 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
         toolbarPinnedToolIds: toolbarPinnedToolIds.filter((id) => id !== key),
       });
     }
-    else setSettings({ toolbarPinnedToolIds: pinnedKeySet.has(key) ? toolbarPinnedToolIds.filter((id) => id !== key) : [...toolbarPinnedToolIds, key] });
+    else if (pinnedKeySet.has(key)) setSettings({toolbarPinnedToolIds:toolbarPinnedToolIds.filter(id=>id!==key)});
+    else setSettings(pinnedSettings(toolbarToolOrder,toolbarPinnedToolIds,toolbarHiddenToolIds,toolbarVisibleCount,key));
     setToolbarContextKey(null);
   };
 
@@ -273,7 +292,13 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
       if (!moreToolsRef.current?.contains(event.target as Node)) { setShowMoreTools(false); setToolbarContextKey(null); }
     };
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") { setShowMoreTools(false); setToolbarContextKey(null); }
+      if (event.key !== "Escape" || event.isComposing) return;
+      const menu = moreToolsRef.current;
+      if (menu?.contains(document.activeElement)) {
+        menu.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.focus({preventScroll:true});
+      }
+      setShowMoreTools(false);
+      setToolbarContextKey(null);
     };
     document.addEventListener("pointerdown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
@@ -288,6 +313,11 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
   useEffect(() => {
     const onOpenTool = (event: Event) => {
       switch ((event as CustomEvent<string>).detail) {
+        case "inbox": setShowInbox(true); break;
+        case "time-machine": setShowTimeMachine(true); break;
+        case "community-packs": setShowCommunityPacks(true); break;
+        case "metadata-health": setShowMetadataHealth(true); break;
+        case "timeline": setShowTimeline(true); break;
         case "settings":
           setShowSettings(true);
           break;
@@ -408,70 +438,43 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
     <>
       <header className="relative z-30 flex items-center gap-3 border-b border-repressurizer-border-subtle bg-repressurizer-surface/80 px-4 py-2 backdrop-blur-sm">
         {/* Logo */}
-        <h1 className="text-base font-semibold tracking-tight text-white select-none">
+        <h1 className="hidden min-[540px]:block text-base font-semibold tracking-tight text-white select-none">
           Repressurizer
         </h1>
 
-        {/* Search */}
-        <form
-          role="search"
-          className="group relative min-w-0 max-w-md flex-1"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (searchQuery.trim()) setActiveCategory("all");
-          }}
-        >
-          <MagnifyingGlass
-            size={15}
-            weight="bold"
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-repressurizer-text-faint pointer-events-none"
-          />
-          <input
-            type="text"
-            data-search-input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t("header.search")}
-            className={`w-full rounded-lg border bg-repressurizer-bg pl-9 pr-3 py-1.5 text-sm text-repressurizer-text placeholder:text-repressurizer-text-faint transition-colors focus:border-repressurizer-accent focus:outline-none ${
-              hasAdvancedFilters(searchQuery) ? "border-repressurizer-accent/50" : "border-repressurizer-border"
-            }`}
-          />
-          {!searchQuery && (
-            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-repressurizer-text-faint opacity-0 group-focus-within:opacity-100 transition-opacity pointer-events-none">
-              {t("search.advanced.hint")}
-            </span>
-          )}
-        </form>
+        <LibrarySearch />
 
         <div className="flex shrink-0 items-center gap-1.5">
           {/* View toggle */}
           <div className="hidden rounded-lg border border-repressurizer-border overflow-hidden min-[720px]:flex">
             <ToolbarIconButton
               label={t("header.gridView")}
-              onClick={() => setViewMode("grid")}
+              onClick={() => { if (shelves) setActiveCategory("all"); setViewMode("grid"); }}
               className={`btn-press flex items-center justify-center w-8 h-8 transition-colors ${
-                viewMode === "grid"
+                !shelves && viewMode === "grid"
                   ? "bg-repressurizer-accent/15 text-repressurizer-accent"
                   : "text-repressurizer-text-muted hover:text-white hover:bg-repressurizer-surface-hover"
               }`}
             >
-              <SquaresFour size={16} weight={viewMode === "grid" ? "fill" : "regular"} />
+              <SquaresFour size={16} weight={!shelves && viewMode === "grid" ? "fill" : "regular"} />
             </ToolbarIconButton>
             <ToolbarIconButton
               label={t("header.listView")}
-              onClick={() => setViewMode("list")}
+              onClick={() => { if (shelves) setActiveCategory("all"); setViewMode("list"); }}
               className={`btn-press flex items-center justify-center w-8 h-8 border-l border-repressurizer-border transition-colors ${
-                viewMode === "list"
+                !shelves && viewMode === "list"
                   ? "bg-repressurizer-accent/15 text-repressurizer-accent"
                   : "text-repressurizer-text-muted hover:text-white hover:bg-repressurizer-surface-hover"
               }`}
             >
-              <List size={16} weight={viewMode === "list" ? "bold" : "regular"} />
+              <List size={16} weight={!shelves && viewMode === "list" ? "bold" : "regular"} />
             </ToolbarIconButton>
           </div>
 
+          {!shelves && <LibraryDisplayMenu />}
+
           {/* Sort */}
-          <div className="relative hidden min-[720px]:block" ref={sortMenuRef}>
+          <div className={shelves ? "hidden" : "relative hidden min-[720px]:block"} ref={sortMenuRef}>
             <div className="flex rounded-lg border border-repressurizer-border overflow-hidden">
               <button
                 onClick={() => setShowSortMenu((v) => !v)}
@@ -560,7 +563,8 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
           <button
             onClick={() => dirty && setShowSavePreview(true)}
             disabled={!dirty}
-            className={`btn-press inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all ${
+            aria-label={dirty ? (saving ? t("header.saving") : t("header.save")) : t("header.saved")}
+            className={`btn-press inline-flex items-center gap-1.5 rounded-lg px-2 min-[540px]:px-3.5 py-1.5 text-xs font-medium transition-all ${
               dirty
                 ? "bg-repressurizer-accent text-white shadow-[0_0_12px_rgba(16,185,129,0.15)] hover:bg-repressurizer-accent-hover"
                 : "bg-repressurizer-surface-hover text-repressurizer-text-faint"
@@ -569,12 +573,12 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
             {dirty ? (
               <>
                 <FloppyDisk size={14} weight="bold" />
-                {saving ? t("header.saving") : t("header.save")}
+                <span className="hidden min-[540px]:inline">{saving ? t("header.saving") : t("header.save")}</span>
               </>
             ) : (
               <>
                 <Check size={14} weight="bold" />
-                {t("header.saved")}
+                <span className="hidden min-[540px]:inline">{t("header.saved")}</span>
               </>
             )}
           </button>
@@ -643,62 +647,9 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
               <DotsThree size={18} weight="bold" />
             </ToolbarIconButton>
             {showMoreTools && (
-              <div
-                role="menu"
-                aria-label={t("toolbar.more")}
-                className="absolute right-0 top-full z-50 mt-1.5 w-56 rounded-xl border border-repressurizer-border bg-repressurizer-surface p-1.5 shadow-pop"
-              >
-                {orderedTools.map(({ key, label, Icon, open, loader, badge }) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setShowMoreTools(false);
-                      open();
-                    }}
-                    onPointerEnter={() => preload(loader)}
-                    onFocus={() => preload(loader)}
-                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-repressurizer-text transition-colors hover:bg-repressurizer-surface-hover focus:bg-repressurizer-surface-hover focus:outline-none ${visiblePinnedKeys.has(key) ? "min-[1120px]:hidden" : ""}`}
-                  >
-                    <Icon size={15} className="text-repressurizer-text-muted" />
-                    <span className="min-w-0 flex-1">{label}</span>
-                    {badge > 0 && <span className="rounded-full bg-repressurizer-danger/15 px-1.5 font-mono text-[9px] text-repressurizer-danger">{badge}</span>}
-                  </button>
-                ))}
-                <div className="my-1 border-t border-repressurizer-border-subtle min-[960px]:hidden" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setShowMoreTools(false);
-                    setShowAutoCat(true);
-                  }}
-                  onPointerEnter={() => preload(loadAutoCategorizeDialog)}
-                  onFocus={() => preload(loadAutoCategorizeDialog)}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-repressurizer-text transition-colors hover:bg-repressurizer-surface-hover focus:bg-repressurizer-surface-hover focus:outline-none min-[960px]:hidden"
-                >
-                  <Robot size={15} className="text-repressurizer-text-muted" />
-                  <span className="min-w-0 flex-1">{t("toolbar.autoCategorize")}</span>
-                  <span className="font-mono text-[10px] text-repressurizer-text-faint tabular-nums">
-                    {cachedDetailsCount}/{gameCount}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setShowMoreTools(false);
-                    setShowSettings(true);
-                  }}
-                  onPointerEnter={() => preload(loadSettingsPage)}
-                  onFocus={() => preload(loadSettingsPage)}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-repressurizer-text transition-colors hover:bg-repressurizer-surface-hover focus:bg-repressurizer-surface-hover focus:outline-none min-[960px]:hidden"
-                >
-                  <GearSix size={15} className="text-repressurizer-text-muted" />
-                  {t("toolbar.settings")}
-                </button>
-              </div>
+              <ToolMenu tools={orderedTools} pins={visiblePinnedKeys} configure={configureTool}
+                close={() => setShowMoreTools(false)} settings={() => setShowSettings(true)}
+                autoCat={() => setShowAutoCat(true)} />
             )}
             {toolbarContextKey && <div role="menu" className="absolute right-0 top-full z-50 mt-1.5 w-52 rounded-xl border border-repressurizer-border bg-repressurizer-surface p-1.5 shadow-pop"><button type="button" role="menuitem" onClick={() => configureTool(toolbarContextKey, "pin")} className="flex w-full rounded-lg px-3 py-2 text-left text-xs text-repressurizer-text-muted hover:bg-repressurizer-surface-hover hover:text-white">{t(pinnedKeySet.has(toolbarContextKey) ? "settings.toolbar.inMore" : "settings.toolbar.pinned")}</button><button type="button" role="menuitem" onClick={() => configureTool(toolbarContextKey, "hide")} className="flex w-full rounded-lg px-3 py-2 text-left text-xs text-repressurizer-text-muted hover:bg-repressurizer-surface-hover hover:text-white">{t("settings.toolbar.hidden")}</button></div>}
           </div>
@@ -717,6 +668,11 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
         </div>
       </header>
 
+      {libraryTool && (
+        <LazyOverlay>
+          <LibraryTool key={libraryTool.id} {...libraryTool} onClose={() => setLibraryTool(null)} />
+        </LazyOverlay>
+      )}
       {showAchievements && (
         <LazyOverlay>
           <AchievementsPage onClose={() => setShowAchievements(false)} initialView={achievementsView} />

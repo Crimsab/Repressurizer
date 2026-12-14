@@ -1,19 +1,32 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CaretRight, CheckCircle, MinusCircle, Robot, Tag, Trophy } from "@phosphor-icons/react";
+import { Books, CaretRight, CheckCircle, MinusCircle, Robot, Tag, Trophy } from "@phosphor-icons/react";
+import { getStartupContext } from "../../lib/tauri";
 import { useT } from "../../lib/i18n";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { ToggleRow } from "./SettingsControls";
 import { GgDealsSettingsSection } from "./GgDealsSettingsSection";
 import { McpSettingsSection } from "./McpSettingsSection";
 
-type IntegrationId = "sam" | "ggdeals" | "mcp";
+import { gameSourcesTitle } from "./settingsSearchSections";
+import { GameSources, LibraryLinks } from "./LibraryIntegrations";
+import { ggDealsStatus, localPreview } from "./integrationStatus";
+
+type IntegrationId = "sam" | "ggdeals" | "mcp" | "sources";
 
 export function IntegrationsSettingsSection({
+  showSources,
+  showLibraryTools,
+  onNavigate,
+  onClose,
   showSam,
   showGgDeals,
   showMcp,
   onSaved,
 }: {
+  showSources: boolean;
+  showLibraryTools: boolean;
+  onNavigate: (section: string) => void;
+  onClose: () => void;
   showSam: boolean;
   showGgDeals: boolean;
   showMcp: boolean;
@@ -21,9 +34,23 @@ export function IntegrationsSettingsSection({
 }) {
   const t = useT();
   const settings = useSettingsStore();
+  const [portable, setPortable] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!showMcp || localPreview) return;
+    let cancelled = false;
+    getStartupContext().then((context) => {
+      if (!cancelled) setPortable(context.updaterKind === "windows-portable");
+    }).catch(() => {
+      if (!cancelled) setPortable(null);
+    });
+    return () => { cancelled = true; };
+  }, [showMcp]);
+  const mcpUnavailable = localPreview || portable !== false;
+  const ggStatus = ggDealsStatus(settings);
   const visibleIntegrations: IntegrationId[] = [
     ...(showSam ? ["sam" as const] : []),
     ...(showGgDeals ? ["ggdeals" as const] : []),
+    ...(showSources ? ["sources" as const] : []),
     ...(showMcp ? ["mcp" as const] : []),
   ];
   const onlyVisible = visibleIntegrations.length === 1 ? visibleIntegrations[0] : null;
@@ -38,19 +65,12 @@ export function IntegrationsSettingsSection({
   const samEnabled =
     settings.steamToolsEnabled && settings.steamToolsAchievementWritesEnabled;
 
+  if (!visibleIntegrations.length) return showLibraryTools ? <LibraryLinks onClose={onClose} /> : null;
   return (
     <section className="space-y-3" aria-labelledby="integrations-heading">
-      <div>
-        <h3
-          id="integrations-heading"
-          className="text-sm font-semibold text-repressurizer-text"
-        >
-          {t("settings.integrations")}
-        </h3>
-        <p className="mt-1 text-xs leading-relaxed text-repressurizer-text-faint">
-          {t("settings.integrations.desc")}
-        </p>
-      </div>
+      <h3 id="integrations-heading" className="text-sm font-semibold text-repressurizer-text">
+        {t("settings.integrations")}
+      </h3>
 
       <div className="overflow-hidden rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg">
         {showSam && (
@@ -89,13 +109,9 @@ export function IntegrationsSettingsSection({
             id="ggdeals"
             icon={<Tag size={17} weight="duotone" />}
             title={t("settings.integration.ggDeals")}
-            description={t("settings.ggDeals.enabled.desc")}
-            status={
-              settings.ggDealsEnabled
-                ? t("settings.integration.enabled")
-                : t("settings.integration.disabled")
-            }
-            enabled={settings.ggDealsEnabled}
+            description={openIntegration === "ggdeals" ? "" : t("settings.ggDeals.enabled.desc")}
+            status={t(ggStatus)}
+            enabled={ggStatus === "settings.integration.enabled"}
             open={openIntegration === "ggdeals"}
             onToggle={() =>
               setOpenIntegration((current) =>
@@ -103,7 +119,20 @@ export function IntegrationsSettingsSection({
               )
             }
           >
-            <GgDealsSettingsSection onSaved={onSaved} showHeading={false} />
+            <GgDealsSettingsSection onCountry={() => onNavigate("currency")} onSaved={onSaved} showHeading={false} />
+          </IntegrationAccordion>
+        )}
+
+        {showSources && (
+          <IntegrationAccordion
+            id="sources"
+            icon={<Books size={17} weight="duotone" />}
+            title={gameSourcesTitle}
+            description={t("settings.integration.sources")}
+            open={openIntegration === "sources"}
+            onToggle={() => setOpenIntegration((current) => current === "sources" ? null : "sources")}
+          >
+            <GameSources onNavigate={onNavigate} />
           </IntegrationAccordion>
         )}
 
@@ -113,21 +142,26 @@ export function IntegrationsSettingsSection({
             icon={<Robot size={17} weight="duotone" />}
             title={t("settings.integration.mcp")}
             description={t("settings.mcp.desc")}
-            status={
+            status={mcpUnavailable ? t("settings.integration.unavailable") :
               settings.mcpEnabled || settings.apiEnabled
                 ? t("settings.integration.enabled")
                 : t("settings.integration.disabled")
             }
-            enabled={settings.mcpEnabled || settings.apiEnabled}
+            enabled={!mcpUnavailable && (settings.mcpEnabled || settings.apiEnabled)}
             open={openIntegration === "mcp"}
             onToggle={() =>
               setOpenIntegration((current) => (current === "mcp" ? null : "mcp"))
             }
           >
-            <McpSettingsSection />
+            {mcpUnavailable ? (
+              <p data-testid="mcp-portable-note" role="note" className="text-xs leading-relaxed text-repressurizer-text-muted">
+                {localPreview ? t("settings.preview.mcp") : portable ? t("settings.mcp.portableNote") : t("settings.integration.unavailable")}
+              </p>
+            ) : <McpSettingsSection />}
           </IntegrationAccordion>
         )}
       </div>
+      {showLibraryTools && <LibraryLinks onClose={onClose} />}
     </section>
   );
 }
@@ -147,8 +181,8 @@ function IntegrationAccordion({
   icon: ReactNode;
   title: string;
   description: string;
-  status: string;
-  enabled: boolean;
+  status?: string;
+  enabled?: boolean;
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -161,7 +195,7 @@ function IntegrationAccordion({
         aria-expanded={open}
         aria-controls={contentId}
         onClick={onToggle}
-        className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-repressurizer-surface/45"
+        className="focus-ring flex w-full flex-wrap items-center gap-2 px-3 py-3 text-left transition-colors hover:bg-repressurizer-surface/45"
       >
         <CaretRight
           size={14}
@@ -169,17 +203,17 @@ function IntegrationAccordion({
           className={`shrink-0 text-repressurizer-text-faint transition-transform ${open ? "rotate-90" : ""}`}
         />
         <span className="text-repressurizer-accent">{icon}</span>
-        <span className="min-w-0 flex-1">
+        <span className="min-w-32 flex-1">
           <span className="block text-sm font-medium text-repressurizer-text">{title}</span>
-          <span className="mt-0.5 block text-xs leading-relaxed text-repressurizer-text-faint">
+          {description && <span className="mt-0.5 block text-xs leading-relaxed text-repressurizer-text-muted">
             {description}
-          </span>
+          </span>}
         </span>
-        <span
+        {status && <span
           aria-label={`${title}: ${status}`}
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide ${
+          className={`ml-auto inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium ${
             enabled
-              ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-300"
+              ? "border-repressurizer-success/40 bg-repressurizer-success/10 text-repressurizer-success"
               : "border-repressurizer-border bg-repressurizer-surface/80 text-repressurizer-text-muted"
           }`}
         >
@@ -189,7 +223,7 @@ function IntegrationAccordion({
             <MinusCircle size={13} weight="fill" aria-hidden="true" />
           )}
           <span>{status}</span>
-        </span>
+        </span>}
       </button>
       {open && (
         <div

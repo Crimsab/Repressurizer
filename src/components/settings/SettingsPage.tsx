@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useMemo } from "react";
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useGameStore } from "../../stores/gameStore";
 import { useCategoryStore } from "../../stores/categoryStore";
@@ -45,8 +45,8 @@ import {
   normalizeSettingsSearchText,
   rankSettingsSearchSections,
   type RankedSettingsSearchSection,
-  type SettingsSearchSection,
 } from "../../lib/settingsSearch";
+import { settingsSearchSections } from "./settingsSearchSections";
 import { NumberSetting } from "./SettingsControls";
 import { BackgroundSettingsSection, SteamLibraryRefreshSection } from "./GeneralSettingsSections";
 import { useTransientMessage } from "./useTransientMessage";
@@ -112,7 +112,10 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
   const { message, messageIsError, setMessage, clearMessage } = useTransientMessage();
   const maintenance = useMaintenanceSettings(setMessage, setApiKey);
   const steamFamilySettings = useSteamFamilySettings(setMessage);
-  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [selectedTab, setTab] = useState<SettingsTab>(initialTab);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const [target, setTarget] = useState<string | null>(null);
   const [settingsSearch, setSettingsSearch] = useState("");
   const [showAutomationLogs, setShowAutomationLogs] = useState(false);
   const [showAutomationGuide, setShowAutomationGuide] = useState(false);
@@ -132,11 +135,6 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
   useEffect(() => {
     setApiKey(settings.apiKey);
   }, [settings.apiKey]);
-
-  useEffect(() => {
-    if (tab === "backups") loadBackups();
-    if (tab === "data") getCacheInfo().then(setCacheInfo).catch(() => {});
-  }, [tab]);
 
   const loadBackups = async () => {
     setLoadingBackups(true);
@@ -211,7 +209,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
     const trimmed = apiKey.trim();
     setApiKey(trimmed);
     settings.setSettings({ apiKey: trimmed });
-    setMessage(t("settings.apiKey.saved"), 2000);
+    setMessage(trimmed ? t("settings.apiKey.saved") : t("settings.integration.keyRemoved"), 2000);
   };
 
   const handleTestApiKey = async () => {
@@ -239,11 +237,11 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
       } else {
         setMessage(t("settings.apiKey.testValid", { name, count: result.game_count }), 6000);
       }
-    } catch (e) {
+    } catch {
       if (generation !== runtimeGeneration() || useSettingsStore.getState().steamId64 !== targetSteamId64) {
         return;
       }
-      setMessage(t("settings.apiKey.testFailed", { error: String(e) }), 8000);
+      setMessage(t("settings.apiKey.testFailed", { error: t("settings.apiKey.help") }), 8000);
     } finally {
       setTestingApiKey(false);
     }
@@ -313,293 +311,48 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
   const steamAppIndexCount = Object.keys(steamAppIndex.apps).length;
   const steamAppIndexStale = isSteamAppIndexStale(steamAppIndex);
   const settingsSearchText = normalizeSettingsSearchText(settingsSearch);
-  const settingsSections = useMemo<SettingsSearchSection<SettingsTab>[]>(
-    () => [
-      {
-        id: "overview",
-        tab: "general" as const,
-        label: t("settings.general"),
-        keywords: [
-          t("settings.steamPath"),
-          t("settings.user"),
-          t("settings.steamId64"),
-          t("settings.library"),
-          t("settings.accountSwitch.action"),
-          "profile account switch user steam path library",
-        ],
-      },
-      {
-        id: "family",
-        tab: "steam" as const,
-        label: t("settings.steamFamily"),
-        keywords: [
-          t("settings.family.probeTitle"),
-          t("settings.family.tokenLabel"),
-          t("settings.family.includeNonGames"),
-          "family sharing shared library access token store token webapi owner household",
-        ],
-      },
-      {
-        id: "steamtools",
-        tab: "tools" as const,
-        label: t("steamTools.sam.title"),
-        keywords: [
-          t("settings.integrations"),
-          t("steamTools.sam.title"),
-          "sam achievement achievements achievement manager bridge integrations steam tools unlock lock schema preflight",
-        ],
-      },
-      {
-        id: "display",
-        tab: "general" as const,
-        label: t("settings.display"),
-        keywords: [t("settings.showDynamic"), t("settings.pinFavorites"), "display favorites dynamic"],
-      },
-      {
-        id: "currency",
-        tab: "general" as const,
-        label: t("settings.storeCountry"),
-        keywords: [t("settings.defaultCurrency"), "currency price prices regional region country eur usd gbp cc store"],
-      },
-      {
-        id: "performance",
-        tab: "data" as const,
-        label: t("settings.fetchSpeed"),
-        keywords: [
-          t("settings.hltbConcurrency"),
-          t("settings.hltbTimeMode"),
-          t("settings.achievementsConcurrency"),
-          t("settings.steamDetailsDelay"),
-          t("settings.steamRatingsDelay"),
-          t("settings.steamRatingsCooldown"),
-          t("settings.hltbBatchDelay"),
-          t("settings.achievementsBatchDelay"),
-          t("settings.libraryRefreshCacheMode"),
-          t("settings.libraryRefreshCacheMode.full"),
-          t("settings.libraryRefreshCacheMode.basic"),
-          t("settings.proxyRouting"),
-          t("settings.proxyRouting.desc"),
-          t("settings.proxyRotationMode"),
-          t("settings.proxyFixedProfile"),
-          t("settings.proxyType"),
-          t("settings.proxyMode.fixed"),
-          t("settings.proxyMode.roundRobin"),
-          t("settings.proxyMode.batch"),
-          t("settings.proxyMode.random"),
-          t("settings.proxyScope.steamApi"),
-          t("settings.proxyScope.steamStore"),
-          t("settings.proxyScope.hltb"),
-          t("settings.proxyScope.automation"),
-          t("settings.proxyBatch.title"),
-          t("settings.proxy.test"),
-          t("settings.proxy.add"),
-          "hltb achievements speed concurrency requests delay cooldown throttle batch details ratings reviews auto fetch refresh prepare cache proxy proxies http https socks socks5 rotation round robin per request random fixed profile validator test host port username password scope steam store automation",
-        ],
-      },
-      {
-        id: "data",
-        tab: "data" as const,
-        label: t("settings.cache"),
-        keywords: [
-          t("settings.steamAppIndex"),
-          t("settings.cache"),
-          t("settings.cache.desc"),
-          t("settings.detailsCacheMaxAge"),
-          t("settings.detailsCacheMaxAge.desc"),
-          t("settings.clearCache"),
-          "cache index data steam apps details metadata hltb ignored failed size path clear refresh stale max age ttl days scadenza vecchi",
-        ],
-      },
-      {
-        id: "api",
-        tab: "steam" as const,
-        label: t("settings.apiKey"),
-        keywords: [t("settings.apiKey"), "api key steam web api credential credentials token developer"],
-      },
-      {
-        id: "ggdeals",
-        tab: "tools" as const,
-        label: "GG.deals",
-        keywords: [
-          "gg.deals deals price history historical low retail keyshop api pricing offers sales sconti prezzi storico",
-        ],
-      },
-      {
-        id: "mcp",
-        tab: "tools" as const,
-        label: t("settings.integration.mcp"),
-        keywords: [
-          t("settings.mcp.enabled"),
-          t("settings.mcp.permission"),
-          t("settings.mcp.api"),
-          "mcp model context protocol agent ai assistant permissions read only manage library full stdio http api tools resources local",
-        ],
-      },
-      {
-        id: "maintenance",
-        tab: "data" as const,
-        label: t("settings.maintenance"),
-        keywords: [
-          t("settings.diagnostics.export"),
-          t("settings.appIdImport.action"),
-          "diagnostics maintenance import export app id appid text list steamdb depressurizer profile database database.json json zip metadata tags hltb reviews names shortcuts non steam sharedconfig local license licensecache packageinfo categories favorites hidden filters autocat",
-        ],
-      },
-      {
-        id: "automation",
-        tab: "automation" as const,
-        label: t("settings.automationExport"),
-        keywords: [
-          t("settings.automationExport.enabled"),
-          t("settings.automationExport.url"),
-          t("settings.automationExport.token"),
-          t("settings.automationExport.interval"),
-          t("settings.automationExport.publishNow"),
-          t("settings.automationExport.viewLogs"),
-          "automation export snapshot publish endpoint webhook bearer token game vault http hltb guide logs interval schedule",
-        ],
-      },
-      {
-        id: "updates",
-        tab: "about" as const,
-        label: t("settings.updates.section"),
-        keywords: [
-          t("settings.updates.check"),
-          t("settings.updates.autoCheck"),
-          t("settings.updates.autoCheck.interval"),
-          t("settings.updates.channel"),
-          t("settings.updates.channel.stable"),
-          t("settings.updates.channel.beta"),
-          "about version update updater updates install release latest automatic manifest github channel stable beta preview prerelease",
-        ],
-      },
-      {
-        id: "changelog",
-        tab: "about" as const,
-        label: t("settings.changelog.title"),
-        keywords: [
-          t("settings.changelog.title"),
-          t("settings.changelog.desc"),
-          "release notes changelog changes novita novità version versions aggiornamenti modifiche whats new",
-        ],
-      },
-      {
-        id: "reset",
-        tab: "about" as const,
-        label: t("settings.reset"),
-        keywords: [t("settings.reset"), "reset about version"],
-      },
-      {
-        id: "accent",
-        tab: "appearance" as const,
-        label: t("appearance.accentColor"),
-        keywords: [
-          t("appearance.accentColor"),
-          t("appearance.customAccent"),
-          t("appearance.customHex"),
-          t("appearance.resetColor"),
-          "color accent theme palette hex custom highlight",
-        ],
-      },
-      {
-        id: "categoryChips",
-        tab: "appearance" as const,
-        label: t("appearance.categoryChips"),
-        keywords: [
-          t("appearance.categoryChips"),
-          t("appearance.categoryChips.desc"),
-          t("appearance.categoryChips.presets"),
-          t("appearance.categoryChips.custom"),
-          "chips tags badges categories category style preset border radius compact pill square round preview",
-        ],
-      },
-      {
-        id: "visibility",
-        tab: "appearance" as const,
-        label: t("appearance.visibility"),
-        keywords: [
-          t("appearance.smartLists"),
-          t("appearance.emptyLists"),
-          t("appearance.hideCollectionOnly"),
-          t("appearance.hideCollectionOnly.desc"),
-          t("filter.localCollectionOnly"),
-          t("appearance.filterBar"),
-          t("appearance.nowPlaying"),
-          t("appearance.diary"),
-          t("appearance.diary.desc"),
-          t("appearance.diaryFinishedPrompts"),
-          t("appearance.diaryFinishedPrompts.desc"),
-          "visibility panels ui empty zero sidebar uncategorized local only local-only local collection collection-only solo locali raccolta locale nascondi hide",
-        ],
-      },
-      {
-        id: "theme",
-        tab: "appearance" as const,
-        label: t("appearance.theme"),
-        keywords: [t("appearance.theme.dark"), t("appearance.theme.dim"), t("appearance.theme.light"), "theme dark light"],
-      },
-      {
-        id: "language",
-        tab: "appearance" as const,
-        label: t("appearance.language"),
-        keywords: [t("appearance.language"), "language translation i18n lingua idioma"],
-      },
-      {
-        id: "sidebar",
-        tab: "appearance" as const,
-        label: t("appearance.sidebarWidth"),
-        keywords: [t("appearance.sidebarWidth"), "sidebar width layout"],
-      },
-      {
-        id: "background",
-        tab: "general" as const,
-        label: t("settings.background"),
-        keywords: [
-          t("settings.background"),
-          t("settings.startOnLogin"),
-          t("settings.desktopNotifications"),
-          t("settings.minimizeToTray"),
-          t("settings.systemTray"),
-          "tray close background startup autostart login boot window notifications",
-        ],
-      },
-      {
-        id: "libraryRefresh",
-        tab: "steam" as const,
-        label: t("settings.libraryAutoRefresh"),
-        keywords: [
-          t("settings.libraryAutoRefresh"),
-          "steam library refresh games polling new games interval automatic startup fetch",
-        ],
-      },
-      {
-        id: "backups",
-        tab: "backups" as const,
-        label: t("settings.backups"),
-        keywords: [t("settings.backups"), "backup backups restore delete manual snapshot collections history"],
-      },
-      {
-        id: "ignored",
-        tab: "ignored" as const,
-        label: t("settings.ignored"),
-        keywords: [t("ignored.steamDetails"), t("ignored.hltb"), "ignored failed retry skipped skip steam details hltb errors"],
-      },
-    ],
-    [t]
-  );
+  const settingsSections = useMemo(() => settingsSearchSections(t), [t]);
   const matchedSettingsSections = useMemo<RankedSettingsSearchSection<SettingsTab>[]>(() => {
     return rankSettingsSearchSections(settingsSearchText, settingsSections);
   }, [settingsSearchText, settingsSections]);
-  const visibleSectionIds = useMemo(
-    () => new Set(matchedSettingsSections.map((section) => section.id)),
-    [matchedSettingsSections]
+  const selectedResult = settingsSearchText && target
+    ? matchedSettingsSections.find((section) => section.id === target)
+    : undefined;
+  const tab = selectedResult?.tab ?? (settingsSearchText ? matchedSettingsSections[0]?.tab : undefined) ?? selectedTab;
+  const visibleSectionIds = new Set(
+    (selectedResult ? [selectedResult] : matchedSettingsSections)
+      .filter((section) => section.tab === tab)
+      .map((section) => section.id)
   );
-  const sectionTabById = useMemo(
-    () => new Map(settingsSections.map((section) => [section.id, section.tab])),
-    [settingsSections]
-  );
-  const isSectionVisible = (id: string) =>
-    sectionTabById.get(id) === tab && (!settingsSearchText || visibleSectionIds.has(id));
+  const isSectionVisible = (id: string) => visibleSectionIds.has(id);
+  const changeTab = (next: SettingsTab) => {
+    setTab(next);
+    setTarget(null);
+    setSettingsSearch("");
+  };
+  const clearSearch = () => {
+    changeTab(tab);
+    searchInput.current?.focus();
+  };
+  const revealSection = (id: string) => {
+    const section = settingsSections.find((item) => item.id === id);
+    if (!section) return;
+    if (!settingsSearchText || !matchedSettingsSections.some((item) => item.id === id)) {
+      setSettingsSearch(section.label);
+    }
+    setTarget(id);
+    setTab(section.tab);
+    content.current?.focus({ preventScroll: true });
+    if (content.current) content.current.scrollTop = 0;
+  };
+  useLayoutEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [tab, settingsSearchText, target]);
+  useEffect(() => {
+    if (tab === "backups") loadBackups();
+    if (tab === "data") getCacheInfo().then(setCacheInfo).catch(() => {});
+  }, [tab]);
+
   const countTabMatches = (targetTab: SettingsTab) =>
     settingsSearchText ? matchedSettingsSections.filter((section) => section.tab === targetTab).length : 0;
   const settingsTabs: SettingsTabItem[] = [
@@ -631,15 +384,10 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
     });
   }, [settings.automationPublishLogs, automationLogFilter, automationLogSort]);
 
-  useEffect(() => {
-    if (!settingsSearchText || matchedSettingsSections.length === 0) return;
-    if (matchedSettingsSections.some((section) => section.tab === tab)) return;
-    setTab(matchedSettingsSections[0].tab);
-  }, [settingsSearchText, matchedSettingsSections, tab]);
-
   return (
     <DialogOverlay
       label={t("settings.title")}
+      initialFocusRef={searchInput}
       onClose={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/60 p-4 backdrop-blur-sm sm:p-6"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
@@ -655,7 +403,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
           <>
         {/* Header */}
         <div className="flex items-center justify-between border-b border-repressurizer-border px-6 py-4">
-          <h2 className="text-base font-semibold text-white tracking-tight">{t("settings.title")}</h2>
+          <h2 className="text-base font-semibold text-repressurizer-text">{t("settings.title")}</h2>
           <div className="flex items-center gap-1">
             {sizeControls}
             <button
@@ -676,15 +424,31 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
             />
             <input
               type="text"
+              ref={searchInput}
+              aria-label={t("settings.search.placeholder")}
               value={settingsSearch}
-              onChange={(e) => setSettingsSearch(e.target.value)}
+              onChange={(e) => {
+                setTarget(null);
+                setSettingsSearch(e.target.value);
+              }}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Escape" && settingsSearch) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  clearSearch();
+                } else if (event.key === "Enter" && settingsSearchText && matchedSettingsSections.length) {
+                  event.preventDefault();
+                  revealSection(matchedSettingsSections[0].id);
+                }
+              }}
               placeholder={t("settings.search.placeholder")}
-              className="w-full rounded-xl border border-repressurizer-border bg-repressurizer-bg py-2 pl-9 pr-9 text-sm text-repressurizer-text placeholder:text-repressurizer-text-faint transition-colors focus:border-repressurizer-accent focus:outline-none"
+              className="w-full rounded-xl border border-repressurizer-border bg-repressurizer-bg py-2 pl-9 pr-9 text-base sm:text-sm text-repressurizer-text placeholder:text-repressurizer-text-faint transition-colors focus:border-repressurizer-accent focus-ring"
             />
             {settingsSearch && (
               <button
                 type="button"
-                onClick={() => setSettingsSearch("")}
+                onClick={clearSearch}
                 aria-label={t("settings.search.clear")}
                 className="btn-press absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-repressurizer-text-faint transition-colors hover:bg-repressurizer-surface-hover hover:text-repressurizer-text"
               >
@@ -693,17 +457,18 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
             )}
           </div>
           {settingsSearchText && matchedSettingsSections.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span className="text-[11px] text-repressurizer-text-faint">
+            <div className="mt-2 flex max-h-24 flex-wrap items-center gap-2 overflow-auto">
+              <span role="status" className="text-xs text-repressurizer-text-muted">
                 {t("settings.search.matches", { count: matchedSettingsSections.length })}
               </span>
-              {matchedSettingsSections.slice(0, 7).map((section) => (
+              {matchedSettingsSections.map((section) => (
                 <button
                   key={`${section.tab}-${section.id}`}
                   type="button"
-                  onClick={() => setTab(section.tab)}
-                  className={`btn-press rounded-lg border px-2 py-1 text-[11px] transition-colors ${
-                    tab === section.tab
+                  onClick={() => revealSection(section.id)}
+                  aria-pressed={section.id === selectedResult?.id}
+                  className={`btn-press rounded-lg border px-2 py-1 text-xs transition-colors ${
+                    section.id === (selectedResult ?? matchedSettingsSections[0]).id
                       ? "border-repressurizer-accent/40 bg-repressurizer-accent/10 text-repressurizer-accent"
                       : "border-repressurizer-border-subtle bg-repressurizer-bg text-repressurizer-text-muted hover:text-repressurizer-text"
                   }`}
@@ -719,30 +484,31 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
           <SettingsNavigation
             tabs={settingsTabs}
             activeTab={tab}
-            onTabChange={setTab}
+            onTabChange={changeTab}
             countTabMatches={countTabMatches}
             variant="mobile"
           />
           <SettingsNavigation
             tabs={settingsTabs}
             activeTab={tab}
-            onTabChange={setTab}
+            onTabChange={changeTab}
             countTabMatches={countTabMatches}
             variant="desktop"
           />
 
         {/* Content */}
-        <div className="flex-1 overflow-auto p-4 sm:p-6">
+        <div ref={content} role="group" aria-label={selectedResult?.label ?? settingsTabs.find((item) => item.id === tab)?.label}
+          tabIndex={-1} className="min-w-0 flex-1 overflow-auto p-4 sm:p-6">
           {message && (
-            <div className={`mb-4 flex items-start gap-2 rounded-xl border p-3.5 text-sm ${
+            <div role={messageIsError ? "alert" : "status"} className={`sticky top-0 z-10 mb-4 flex items-start gap-2 rounded-xl border bg-repressurizer-surface p-3.5 text-sm ${
               messageIsError
-                ? "border-repressurizer-danger/20 bg-repressurizer-danger/8 text-repressurizer-danger"
-                : "border-repressurizer-success/20 bg-repressurizer-success/8 text-repressurizer-success"
+                ? "border-repressurizer-danger/20 text-repressurizer-danger"
+                : "border-repressurizer-success/20 text-repressurizer-success"
             }`}>
               {messageIsError
                 ? <Warning size={16} weight="fill" className="mt-0.5 shrink-0" />
                 : <CheckCircle size={16} weight="fill" className="mt-0.5 shrink-0" />}
-              <p className="min-w-0 flex-1 leading-relaxed">{message}</p>
+              <p className="min-w-0 flex-1 break-words leading-relaxed">{message}</p>
               <button
                 type="button"
                 onClick={clearMessage}
@@ -755,7 +521,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
           )}
 
           {settingsSearchText && matchedSettingsSections.length === 0 && (
-            <div className="mb-4 rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg px-4 py-3 text-sm text-repressurizer-text-muted">
+            <div role="status" className="mb-4 rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg px-4 py-3 text-sm text-repressurizer-text-muted">
               {t("settings.search.noResults")}
             </div>
           )}
@@ -777,16 +543,18 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
                 >
                   {t("settings.apiKey")}
                 </label>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
+                <div className="flex flex-wrap gap-2">
+                  <div className="relative min-w-32 flex-1">
                     <Key size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-repressurizer-text-faint pointer-events-none" />
                     <input
                       id="settings-steam-api-key"
                       type="password"
+                      autoComplete="off"
+                      readOnly={testingApiKey}
                       value={apiKey}
                       onChange={(e) => setApiKey(e.target.value)}
                       placeholder={t("setup.apiKey.placeholder")}
-                      className="h-10 w-full rounded-lg border border-repressurizer-border bg-repressurizer-bg pl-9 pr-3 text-sm text-repressurizer-text placeholder:text-repressurizer-text-faint transition-colors focus:border-repressurizer-accent focus:outline-none"
+                      className="h-10 w-full rounded-lg border border-repressurizer-border bg-repressurizer-bg pl-9 pr-3 text-base sm:text-sm text-repressurizer-text placeholder:text-repressurizer-text-faint transition-colors focus:border-repressurizer-accent focus-ring"
                     />
                   </div>
                   <button
@@ -799,12 +567,16 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
                   </button>
                   <button
                     type="button"
+                    disabled={testingApiKey || apiKey.trim() === settings.apiKey}
                     onClick={handleSaveApiKey}
-                    className="btn-press h-10 rounded-lg bg-repressurizer-accent px-5 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover"
+                    className="btn-press disabled:opacity-50 h-10 rounded-lg bg-repressurizer-accent px-5 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover"
                   >
-                    {t("settings.apiKey.save")}
+                    {apiKey.trim() || !settings.apiKey ? t("settings.apiKey.save") : t("common.delete")}
                   </button>
                 </div>
+                {apiKey.trim() !== settings.apiKey && (
+                  <p role="status" className="mt-1 text-xs text-repressurizer-text-muted">{t("statusbar.unsaved")}</p>
+                )}
                 <a
                   href="https://steamcommunity.com/dev/apikey"
                   target="_blank"
@@ -822,8 +594,12 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
                 <SteamFamilySettingsSection controller={steamFamilySettings} />
               )}
 
-              {(isSectionVisible("steamtools") || isSectionVisible("ggdeals") || isSectionVisible("mcp")) && (
+              {(isSectionVisible("steamtools") || isSectionVisible("ggdeals") || isSectionVisible("mcp") || isSectionVisible("sources") || isSectionVisible("libraryTools")) && (
                 <IntegrationsSettingsSection
+                  showSources={isSectionVisible("sources")}
+                  showLibraryTools={isSectionVisible("libraryTools")}
+                  onNavigate={revealSection}
+                  onClose={onClose}
                   showSam={isSectionVisible("steamtools")}
                   showGgDeals={isSectionVisible("ggdeals")}
                   showMcp={isSectionVisible("mcp")}
@@ -840,7 +616,9 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
               )}
 
               {/* Fetch Speed */}
-              {isSectionVisible("performance") && <PerformanceSettingsSection />}
+              {(isSectionVisible("performance") || isSectionVisible("proxy")) && (
+                <PerformanceSettingsSection showSpeed={isSectionVisible("performance")} showProxy={isSectionVisible("proxy")} />
+              )}
 
               {/* Cache */}
               {isSectionVisible("data") && (
@@ -958,15 +736,15 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
             </div>
           )}
 
-          {tab === "appearance" && (
+          {tab === "appearance" && visibleSectionIds.size > 0 && (
             <Suspense fallback={<div className="skeleton h-40 w-full rounded-xl" />}>
-              <AppearanceTab isSectionVisible={isSectionVisible} />
+              <AppearanceTab isSectionVisible={isSectionVisible} reveal={selectedResult?.id} />
             </Suspense>
           )}
 
-          {tab === "toolbar" && <ToolbarSettingsTab />}
+          {isSectionVisible("toolbar") && <ToolbarSettingsTab />}
 
-          {tab === "backups" && (
+          {isSectionVisible("backups") && (
             <BackupsTab
               backups={backups}
               loading={loadingBackups}
@@ -977,7 +755,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: SettingsPagePr
             />
           )}
 
-          {tab === "ignored" && <IgnoredSettingsTab />}
+          {isSectionVisible("ignored") && <IgnoredSettingsTab />}
         </div>
         </div>
 

@@ -1,0 +1,93 @@
+.rp-progress {
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.rp-progress :is(.rp-row, .rp-tabs) { flex-wrap: wrap; }
+.rp-progress :is(.rp-columns > *, .rp-panel, .rp-field, label, .rp-row) { min-width: 0; }
+.rp-progress :is(.rp-action, .rp-button) { max-width: 100%; white-space: normal; }
+.rp-progress :is(button, input, select):focus-visible {
+  outline: 2px solid var(--color-repressurizer-accent);
+  outline-offset: 2px;
+}
+.rp-progress :is(input, progress) { accent-color: var(--color-repressurizer-accent); }
+.rp-progress .rp-pg-facts { gap: 16px; }
+.rp-progress .rp-pg-facts strong { font-size: 1.5rem; font-weight: 600; }
+.rp-progress .rp-pg-meter {
+  margin-top: 8px;
+  height: 6px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--color-repressurizer-surface-raised);
+}
+.rp-progress .rp-pg-meter div { background: var(--color-repressurizer-accent); height: 100%; }
+.rp-progress .rp-pg-game {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 72px minmax(0, 1fr) fit-content(36%);
+  align-items: center;
+  gap: 12px;
+  text-align: start;
+  padding-block: 8px;
+}
+.rp-progress .rp-pg-game > span:first-child { width: 72px; height: 36px; border-radius: 4px; overflow: hidden; }
+.rp-progress .rp-pg-game strong { font-weight: 500; }
+.rp-progress .rp-pg-game .rp-muted { text-align: end; }
+.rp-progress .rp-pg-scroll { max-height: 320px; overflow-y: auto; }
+.rp-progress .rp-pg-poster { display: block; width: 100%; max-width: 560px; height: auto; border-radius: 12px; }
+.rp-progress .rp-pg-form label { display: grid; gap: 4px; }
+.rp-progress .rp-pg-form .rp-field { width: 100%; max-width: 100%; }
+.rp-progress .rp-pg-pair { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rp-progress .rp-pg-goal { display: grid; gap: 8px; padding-block: 12px; }
+.rp-progress .rp-pg-goal progress { width: 100%; height: 12px; }
+.rp-progress .rp-pg-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; }
+.rp-progress .rp-pg-days button {
+  display: grid;
+  place-content: center;
+  min-height: 44px;
+  gap: 4px;
+  border-radius: 8px;
+  background: var(--color-repressurizer-surface-hover);
+}
+.rp-progress .rp-pg-days button[aria-current] { text-decoration: underline; text-underline-offset: 4px; }
+.rp-progress .rp-pg-days button[aria-pressed="true"] { background: var(--color-repressurizer-accent); color: #071d19; }
+.rp-progress .rp-pg-days button span { display: flex; justify-content: center; height: 6px; gap: 4px; }
+.rp-progress i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.rp-progress i.rp-pg-observed { background: var(--color-repressurizer-accent); border-radius: 0; }
+.rp-progress [aria-pressed="true"] i.rp-pg-observed { background: currentColor; }
+.rp-progress .rp-pg-next { width: 100%; padding-block: 8px; text-align: start; }
+@media (hover: hover) {
+  .rp-progress :is(.rp-pg-next, .rp-pg-game, .rp-pg-days button[aria-pressed="false"]):hover {
+    background: var(--color-repressurizer-surface-raised);
+  }
+}
+@container (max-width: 740px) {
+  .rp-progress .rp-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 440px) {
+  .rp-progress .rp-pg-pair { grid-template-columns: minmax(0, 1fr); }
+  .rp-progress .rp-pg-game { grid-template-columns: 72px minmax(0, 1fr); gap: 4px 12px; }
+  .rp-progress .rp-pg-game > span:first-child { grid-row: span 2; }
+  .rp-progress .rp-pg-game .rp-muted { text-align: start; }
+  .rp-progress .rp-field { font-size: 1rem; }
+}
+.rp-progress .rp-pg-trend > * {
+  display: grid;
+  grid-template-columns: minmax(0, 10em) 1fr minmax(0, 8em);
+  align-items: center;
+  text-align: start;
+  gap: 8px;
+  padding: 4px;
+  width: 100%;
+}
+.rp-progress .rp-pg-trend > * > :last-child { text-align: end; }
+.rp-progress .rp-pg-track { height: 6px; background: var(--raised); border-radius: 4px; overflow: hidden; }
+.rp-progress .rp-pg-track span { display: block; height: 100%; background: var(--green); }
+@media (hover: hover) {
+  .rp-progress .rp-pg-trend button:enabled:hover { background: var(--raised); }
+}
+@container (max-width: 380px) {
+  .rp-progress .rp-pg-trend > * { grid-template-columns: 1fr 1fr; }
+  .rp-progress .rp-pg-track { grid-area: 2 / 1 / 3 / -1; }
+}

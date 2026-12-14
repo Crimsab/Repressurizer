@@ -1261,11 +1261,9 @@ test("supports regex search and advanced duplicate filters", async ({ page }) =>
 test("filters the library and export preview by installation state", async ({ page }) => {
   await page.goto("/");
 
-  const installation = () => page.getByRole("button", { name: /^Installation:/ });
-  await expect(installation()).toHaveAccessibleName("Installation: All");
-  await expect(installation()).toBeEnabled();
-  await installation().click();
-  await page.getByRole("listbox").getByRole("option", { name: "Installed only", exact: true }).click();
+  const installation = page.getByRole("group", { name: "Installation", exact: true });
+  await expect(installation.getByRole("button", {name:"All", exact:true})).toHaveAttribute("aria-pressed", "true");
+  await installation.getByRole("button", { name: "Installed", exact: true }).click();
 
   await expect(page.locator(".game-card")).toHaveCount(3);
   await expect(page.locator(".game-card").filter({ hasText: "Disco Elysium" })).toHaveCount(1);
@@ -1273,8 +1271,7 @@ test("filters the library and export preview by installation state", async ({ pa
   await expect(page.locator(".game-card").filter({ hasText: "FINAL FANTASY VII" }).first()).toHaveCount(1);
   await expect(page.locator(".game-card").filter({ hasText: "Outer Wilds" })).toHaveCount(0);
 
-  await installation().click();
-  await page.getByRole("listbox").getByRole("option", { name: "Not installed", exact: true }).click();
+  await installation.getByRole("button", { name: "Not installed", exact: true }).click();
   await expect(page.locator(".game-card")).toHaveCount(8);
   await expect(page.locator(".game-card").filter({ hasText: "Disco Elysium" })).toHaveCount(0);
   await expect(page.locator(".game-card").filter({ hasText: "Outer Wilds" })).toHaveCount(1);

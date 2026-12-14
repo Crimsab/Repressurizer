@@ -22,6 +22,7 @@ import {
 } from "../../lib/updater";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { SelectMenu } from "../ui/SelectMenu";
+import { localPreview } from "./integrationStatus";
 import { ChangelogPanel } from "./data/SettingsDataPanels";
 
 const UPDATE_CHECK_INTERVAL_OPTIONS = [6, 12, 24, 72, 168] as const;
@@ -61,6 +62,7 @@ export function AboutSettingsSections({
   }, [updateMessage]);
 
   useEffect(() => {
+    if (localPreview) return;
     let cancelled = false;
     void getStartupContext()
       .then((context) => {
@@ -82,13 +84,12 @@ export function AboutSettingsSections({
     };
   }, []);
 
-  const updaterCanInstall = startupContext === null
-    ? true
-    : startupContext.updaterCanInstall && Boolean(startupContext.updaterTarget);
+  const updaterCanInstall = !localPreview && Boolean(startupContext?.updaterCanInstall && startupContext.updaterTarget);
   const isPortable = startupContext?.updaterKind === "windows-portable";
   const updateChannel: UpdateChannel = settings.updateChannel ?? "stable";
 
   const handleCheckUpdates = async () => {
+    if (localPreview) return;
     setCheckingUpdates(true);
     setAvailableUpdate(null);
     setPortableUpdate(null);
@@ -129,7 +130,7 @@ export function AboutSettingsSections({
   };
 
   const handleInstallUpdate = async () => {
-    if (!availableUpdate) return;
+    if (localPreview || !availableUpdate) return;
     setInstallingUpdate(true);
     setUpdateMessage(null);
     try {
@@ -145,7 +146,7 @@ export function AboutSettingsSections({
   };
 
   const handlePortableInstall = async () => {
-    if (!portableUpdate) return;
+    if (localPreview || !portableUpdate) return;
     setInstallingPortable(true);
     setUpdateMessage(null);
     try {
@@ -184,7 +185,9 @@ export function AboutSettingsSections({
               </span>
             )}
           </p>
-          {updaterCanInstall || isPortable ? (
+          {localPreview ? (
+            <p role="note" className="mt-2 text-sm text-repressurizer-text-muted">{t("settings.preview.updates")}</p>
+          ) : !startupContext ? null : updaterCanInstall || isPortable ? (
             <button
               onClick={handleCheckUpdates}
               disabled={checkingUpdates || installingUpdate || installingPortable}
@@ -273,7 +276,7 @@ export function AboutSettingsSections({
                 type="button"
                 onClick={() => setUpdateMessage(null)}
                 aria-label={t("settings.message.dismiss")}
-                className="btn-press -mr-1 -mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-current opacity-60 transition-opacity hover:bg-white/5 hover:opacity-100"
+                className="btn-press -mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-current opacity-60 transition-opacity hover:bg-white/5 hover:opacity-100"
               >
                 <X size={12} weight="bold" />
               </button>
@@ -331,6 +334,7 @@ export function AboutSettingsSections({
               <button
                 type="button"
                 role="switch"
+                aria-label={t("settings.updates.autoCheck")}
                 aria-checked={settings.checkUpdatesOnStartup ?? true}
                 onClick={() =>
                   settings.setSettings({

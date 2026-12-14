@@ -1,0 +1,137 @@
+.tool-menu {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 10px);
+  width: min(528px, calc(100vw - 80px));
+  max-height: calc(100dvh - 72px);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  background: var(--color-repressurizer-surface);
+  border: 1px solid var(--color-repressurizer-border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-pop);
+  color: var(--color-repressurizer-text);
+  font-size: 12px;
+}
+.tm-find,
+.tm-line,
+.tm-item,
+.tm-pin,
+.tm-foot {
+  display: flex;
+  align-items: center;
+}
+.tm-find {
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--color-repressurizer-bg);
+  border-radius: 8px;
+  border: 1px solid var(--color-repressurizer-border);
+  color: var(--color-repressurizer-text-muted);
+}
+.tm-find:focus-within {
+  border-color: var(--color-repressurizer-accent);
+}
+.tm-find input {
+  width: 100%;
+  min-width: 0;
+  background: transparent;
+  color: var(--color-repressurizer-text);
+}
+.tm-body {
+  overflow: auto;
+  columns: 2;
+  column-gap: 12px;
+  padding: 2px 0 4px;
+  min-height: 0;
+}
+.tm-body section {
+  break-inside: avoid;
+  padding: 10px 0 2px;
+}
+.tm-body h3 {
+  margin: 0 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-repressurizer-text-faint);
+}
+.tm-body p {
+  padding: 14px;
+}
+.tm-item,
+.tm-pin {
+  min-width: 0;
+  min-height: 32px;
+  cursor: pointer;
+  gap: 8px;
+  border-radius: 8px;
+  text-align: left;
+}
+.tm-item {
+  padding: 6px 10px;
+  flex: 1;
+}
+.tm-item svg,
+.tm-pin {
+  flex: none;
+  color: var(--color-repressurizer-text-muted);
+}
+.tm-item b {
+  font-weight: 550;
+  margin-inline-start: auto;
+}
+.tm-pin {
+  justify-content: center;
+  width: 30px;
+}
+.tm-item:hover,
+.tm-pin:hover,
+.tm-item:focus-visible,
+.tm-pin:focus-visible {
+  background: var(--color-repressurizer-surface-hover);
+  color: var(--color-repressurizer-text);
+}
+.tm-pin[aria-pressed="true"] {
+  color: var(--color-repressurizer-accent);
+}
+.tm-line:hover .tm-item svg {
+  color: var(--color-repressurizer-accent);
+}
+.tm-foot {
+  gap: 4px;
+  border-top: 1px solid var(--color-repressurizer-border);
+  padding-top: 6px;
+  margin-top: 4px;
+}
+@media (min-width: 960px) {
+  .tm-foot {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .tool-menu {
+    width: min(360px, calc(100vw - 32px));
+  }
+  .tm-body {
+    columns: 1;
+  }
+  .tm-foot {
+    flex-wrap: wrap;
+  }
+}
+.tm-item small {
+  display: block;
+  color: var(--color-repressurizer-text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.tm-find input:focus-visible {
+  outline: 2px solid transparent;
+}
+@media (max-width: 640px) {
+  .tool-menu {
+    width: min(360px, calc(100vw - 32px));
+  }
+}
