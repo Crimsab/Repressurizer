@@ -18,10 +18,12 @@ import { buildSavePreview, type SavePreview } from "../../lib/savePreview";
 import { hasAdvancedFilters } from "../../lib/search";
 import { useT, type TranslationKey } from "../../lib/i18n";
 import { type ToolbarToolId } from "../../lib/toolbarTools";
+import { libraryTools, openLibraryTool, type LibraryToolId } from "../studio/libraryTools";
 import { DialogOverlay } from "../ui/DialogOverlay";
 import { Tooltip } from "../ui/Tooltip";
 import {
   MagnifyingGlass,
+  Stack, Lightning, CaretRight, CaretLeft,
   SquaresFour,
   List,
   SortAscending,
@@ -62,6 +64,7 @@ import {
   Pulse,
 } from "@phosphor-icons/react";
 
+const LibraryTool = lazy(() => import("../studio/LibraryTool"));
 const loadSettingsPage = () => import("../settings/SettingsPage").then((m) => ({ default: m.SettingsPage }));
 const loadExportDialog = () => import("../export/ExportDialog").then((m) => ({ default: m.ExportDialog }));
 const loadAutoCategorizeDialog = () => import("../categories/auto-categorize/AutoCategorizeDialog").then((m) => ({ default: m.AutoCategorizeDialog }));
@@ -150,6 +153,10 @@ interface HeaderProps {
 }
 
 export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
+  const it = useSettingsStore(s => s.language === "it");
+  const shelves = useCategoryStore(s => s.activeCategory === "shelves");
+  const [libraryMenu, setLibraryMenu] = useState(false);
+  const [libraryTool, setLibraryTool] = useState<{ id: LibraryToolId; seed?: string } | null>(null);
   const searchQuery = useGameStore((s) => s.searchQuery);
   const setSearchQuery = useGameStore((s) => s.setSearchQuery);
   const viewMode = useGameStore((s) => s.viewMode);
@@ -214,6 +221,20 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
   const [showCommunityPacks, setShowCommunityPacks] = useState(false);
   const [showMetadataHealth, setShowMetadataHealth] = useState(false);
   const [showMoreTools, setShowMoreTools] = useState(false);
+  useEffect(() => {
+    if (!showMoreTools) setLibraryMenu(false);
+  }, [showMoreTools]);
+  useEffect(() => {
+    const handleTool = (event: Event) => {
+      const request = (event as CustomEvent<{id: LibraryToolId; seed?: string}>).detail;
+      if (!request || !libraryTools.some(([id]) => id === request.id)) return;
+      setShowMoreTools(false);
+      if (request.id === "shelves") setActiveCategory("shelves");
+      else setLibraryTool(request);
+    };
+    window.addEventListener("repressurizer-library-tool", handleTool);
+    return () => window.removeEventListener("repressurizer-library-tool", handleTool);
+  }, [setActiveCategory]);
   const [toolbarContextKey, setToolbarContextKey] = useState<ToolbarToolId | null>(null);
   const [showSavePreview, setShowSavePreview] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -418,7 +439,7 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
           className="group relative min-w-0 max-w-md flex-1"
           onSubmit={(event) => {
             event.preventDefault();
-            if (searchQuery.trim()) setActiveCategory("all");
+            if (searchQuery.trim() && !shelves) setActiveCategory("all");
           }}
         >
           <MagnifyingGlass
@@ -432,10 +453,17 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t("header.search")}
-            className={`w-full rounded-lg border bg-repressurizer-bg pl-9 pr-3 py-1.5 text-sm text-repressurizer-text placeholder:text-repressurizer-text-faint transition-colors focus:border-repressurizer-accent focus:outline-none ${
+            className={`w-full rounded-lg border bg-repressurizer-bg pl-9 ${searchQuery.trim() ? "pr-9" : "pr-3"} py-1.5 text-sm text-repressurizer-text placeholder:text-repressurizer-text-faint transition-colors focus:border-repressurizer-accent focus:outline-none ${
               hasAdvancedFilters(searchQuery) ? "border-repressurizer-accent/50" : "border-repressurizer-border"
             }`}
           />
+          {!!searchQuery.trim() && !shelves && (
+            <button type="button" className="btn-press absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-repressurizer-text-muted hover:bg-repressurizer-surface-hover hover:text-repressurizer-accent"
+              onClick={() => openLibraryTool("lists", searchQuery)}
+              title={it ? "Salva ricerca" : "Save search"} aria-label={it ? "Salva ricerca" : "Save search"}>
+              <Lightning size={15} />
+            </button>
+          )}
           {!searchQuery && (
             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-repressurizer-text-faint opacity-0 group-focus-within:opacity-100 transition-opacity pointer-events-none">
               {t("search.advanced.hint")}
@@ -448,30 +476,30 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
           <div className="hidden rounded-lg border border-repressurizer-border overflow-hidden min-[720px]:flex">
             <ToolbarIconButton
               label={t("header.gridView")}
-              onClick={() => setViewMode("grid")}
+              onClick={() => { if (shelves) setActiveCategory("all"); setViewMode("grid"); }}
               className={`btn-press flex items-center justify-center w-8 h-8 transition-colors ${
-                viewMode === "grid"
+                !shelves && viewMode === "grid"
                   ? "bg-repressurizer-accent/15 text-repressurizer-accent"
                   : "text-repressurizer-text-muted hover:text-white hover:bg-repressurizer-surface-hover"
               }`}
             >
-              <SquaresFour size={16} weight={viewMode === "grid" ? "fill" : "regular"} />
+              <SquaresFour size={16} weight={!shelves && viewMode === "grid" ? "fill" : "regular"} />
             </ToolbarIconButton>
             <ToolbarIconButton
               label={t("header.listView")}
-              onClick={() => setViewMode("list")}
+              onClick={() => { if (shelves) setActiveCategory("all"); setViewMode("list"); }}
               className={`btn-press flex items-center justify-center w-8 h-8 border-l border-repressurizer-border transition-colors ${
-                viewMode === "list"
+                !shelves && viewMode === "list"
                   ? "bg-repressurizer-accent/15 text-repressurizer-accent"
                   : "text-repressurizer-text-muted hover:text-white hover:bg-repressurizer-surface-hover"
               }`}
             >
-              <List size={16} weight={viewMode === "list" ? "bold" : "regular"} />
+              <List size={16} weight={!shelves && viewMode === "list" ? "bold" : "regular"} />
             </ToolbarIconButton>
           </div>
 
           {/* Sort */}
-          <div className="relative hidden min-[720px]:block" ref={sortMenuRef}>
+          <div className={shelves ? "hidden" : "relative hidden min-[720px]:block"} ref={sortMenuRef}>
             <div className="flex rounded-lg border border-repressurizer-border overflow-hidden">
               <button
                 onClick={() => setShowSortMenu((v) => !v)}
@@ -646,12 +674,24 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
               <div
                 role="menu"
                 aria-label={t("toolbar.more")}
-                className="absolute right-0 top-full z-50 mt-1.5 w-56 rounded-xl border border-repressurizer-border bg-repressurizer-surface p-1.5 shadow-pop"
+                className="absolute right-0 top-full z-50 mt-1.5 max-h-[calc(100dvh-72px)] w-56 overflow-y-auto rounded-xl border border-repressurizer-border bg-repressurizer-surface p-1.5 shadow-pop"
               >
-                <button type="button" role="menuitem" className="flex w-full rounded-lg px-3 py-2 text-sm hover:bg-repressurizer-surface-hover"
-                  onClick={() => { setShowMoreTools(false); window.dispatchEvent(new Event("repressurizer-studio")); }}>
-                  {useSettingsStore.getState().language === "it" ? "Scaffali e strumenti" : "Shelves & tools"}
-                </button>
+                {libraryMenu ? (
+                  <>
+                    <button role="menuitem" type="button" onClick={() => setLibraryMenu(false)}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-repressurizer-text-muted hover:bg-repressurizer-surface-hover">
+                      <CaretLeft size={15} />{t("toolbar.more")}
+                    </button>
+                    <div className="my-1 border-t border-repressurizer-border-subtle" />
+                    {libraryTools.map(([id, Icon, italian, english]) => (
+                      <button key={id} role="menuitem" type="button" onClick={() => openLibraryTool(id)}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-repressurizer-text transition-colors hover:bg-repressurizer-surface-hover focus:bg-repressurizer-surface-hover">
+                        <Icon size={15} className="shrink-0 text-repressurizer-text-muted" />
+                        {it ? italian : english}
+                      </button>
+                    ))}
+                  </>
+                ) : <>
                 {orderedTools.map(({ key, label, Icon, open, loader, badge }) => (
                   <button
                     key={key}
@@ -670,6 +710,12 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
                     {badge > 0 && <span className="rounded-full bg-repressurizer-danger/15 px-1.5 font-mono text-[9px] text-repressurizer-danger">{badge}</span>}
                   </button>
                 ))}
+                <button role="menuitem" type="button" aria-haspopup="menu" onClick={() => setLibraryMenu(true)}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-repressurizer-text hover:bg-repressurizer-surface-hover focus:bg-repressurizer-surface-hover">
+                  <Stack size={15} className="text-repressurizer-text-muted" />
+                  <span className="flex-1">{it ? "Strumenti libreria" : "Library tools"}</span>
+                  <CaretRight size={13} className="text-repressurizer-text-muted" />
+                </button>
                 <div className="my-1 border-t border-repressurizer-border-subtle min-[960px]:hidden" />
                 <button
                   type="button"
@@ -702,6 +748,7 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
                   <GearSix size={15} className="text-repressurizer-text-muted" />
                   {t("toolbar.settings")}
                 </button>
+                </>}
               </div>
             )}
             {toolbarContextKey && <div role="menu" className="absolute right-0 top-full z-50 mt-1.5 w-52 rounded-xl border border-repressurizer-border bg-repressurizer-surface p-1.5 shadow-pop"><button type="button" role="menuitem" onClick={() => configureTool(toolbarContextKey, "pin")} className="flex w-full rounded-lg px-3 py-2 text-left text-xs text-repressurizer-text-muted hover:bg-repressurizer-surface-hover hover:text-white">{t(pinnedKeySet.has(toolbarContextKey) ? "settings.toolbar.inMore" : "settings.toolbar.pinned")}</button><button type="button" role="menuitem" onClick={() => configureTool(toolbarContextKey, "hide")} className="flex w-full rounded-lg px-3 py-2 text-left text-xs text-repressurizer-text-muted hover:bg-repressurizer-surface-hover hover:text-white">{t("settings.toolbar.hidden")}</button></div>}
@@ -721,6 +768,11 @@ export function Header({ refreshingLibrary, onRefreshLibrary }: HeaderProps) {
         </div>
       </header>
 
+      {libraryTool && (
+        <LazyOverlay>
+          <LibraryTool key={libraryTool.id} {...libraryTool} onClose={() => setLibraryTool(null)} />
+        </LazyOverlay>
+      )}
       {showAchievements && (
         <LazyOverlay>
           <AchievementsPage onClose={() => setShowAchievements(false)} initialView={achievementsView} />

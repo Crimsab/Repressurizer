@@ -22,13 +22,15 @@ interface Section {
   games: Record<number, OwnedGame>;
 }
 
-export function Organize(props: StudioProps) {
+type OrganizeProps = StudioProps & { initialDoctor?: boolean };
+
+export function Organize(props: OrganizeProps) {
   return <Workspace key={props.account} {...props} />;
 }
 
-function Workspace({ it, account, onGame, demo }: StudioProps) {
+function Workspace({ it, account, onGame, demo, initialDoctor = false }: OrganizeProps) {
   const tr: Translate = (en, itText) => it ? itText : en;
-  const [doctor, setDoctor] = useState(false);
+  const [doctor, setDoctor] = useState(initialDoctor);
   const [pending, setPending] = useState<Review | null>(null);
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -91,7 +93,7 @@ function Confirm({ pending, demo, tr, games, cancel, apply }: {
     deleteEmpty: tr("Delete empty collections", "Elimina raccolte vuote"),
     create: tr("Create collection", "Crea raccolta"),
   }[change.kind];
-  return <dialog ref={ref} aria-labelledby="arrange-confirm" className="org-confirm" onCancel={cancel}>
+  return <dialog ref={ref} aria-labelledby="arrange-confirm" className="org-confirm" onKeyDown={e => e.stopPropagation()} onCancel={cancel}>
     <div className="rp-stack">
       <h3 id="arrange-confirm" className="rp-title">{title} {name}</h3>
       {(change.kind === "add" || change.kind === "remove") &&

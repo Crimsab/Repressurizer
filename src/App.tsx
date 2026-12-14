@@ -285,15 +285,8 @@ function ErrorScreen({
   );
 }
 
-const Studio = lazy(() => import("./components/studio/Studio"));
+const LibraryTool = lazy(() => import("./components/studio/LibraryTool"));
 function AppContent() {
-  const [studio, setStudio] = useState(false);
-  const language = useSettingsStore(s => s.language);
-  useEffect(() => {
-    const show = () => setStudio(true);
-    window.addEventListener("repressurizer-studio", show);
-    return () => window.removeEventListener("repressurizer-studio", show);
-  }, []);
   const settings = useSettingsStore(useShallow((state) => ({
     setupComplete: state.setupComplete,
     apiKey: state.apiKey,
@@ -1262,11 +1255,6 @@ function AppContent() {
         }}
       />
     );
-  } else if (studio) {
-    const account = settings.steamId64 || settings.steamId3 || "local";
-    mainContent = <Suspense fallback={<LoadingScreen />}>
-      <Studio key={account} account={account} it={language === "it"} onClose={() => setStudio(false)} />
-    </Suspense>;
   } else {
     mainContent = (
       <>
@@ -1288,7 +1276,11 @@ function AppContent() {
               <Sidebar />
             </div>
             <main className="flex flex-1 flex-col overflow-hidden">
-              {activeCategory === "diary" && settings.showDiary ? (
+              {activeCategory === "shelves" ? (
+                <Suspense fallback={null}>
+                  <LibraryTool id="shelves" onClose={() => useCategoryStore.getState().setActiveCategory("all")} />
+                </Suspense>
+              ) : activeCategory === "diary" && settings.showDiary ? (
                 <Suspense fallback={<LoadingScreen />}><DiaryPage onKanbanVisibilityChange={setShowKanbanFooterTip} /></Suspense>
               ) : (
                 <>

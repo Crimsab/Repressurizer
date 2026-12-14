@@ -703,3 +703,79 @@
     color: #aeffe4;
   }
 }
+
+/* The desktop tools live in the existing library and resizable panels. */
+.rp-studio.rp-integrated {
+  display: block;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  height: auto;
+  padding: 16px;
+  overflow: auto;
+  font-size: 12px;
+  --green: var(--color-repressurizer-accent);
+}
+.rp-integrated .rp-title,
+.rp-integrated .rp-head h1 {
+  font-size: 15px;
+  letter-spacing: -0.25px;
+}
+.rp-integrated .rp-panel {
+  padding: 14px;
+}
+.rp-integrated .rp-stack {
+  gap: 12px;
+}
+.rp-integrated .rp-row {
+  gap: 8px;
+}
+.rp-integrated .rp-tabs button {
+  font-size: 12px;
+  padding: 7px 10px;
+}
+.rp-integrated :is(.rp-action, .rp-button, .rp-field) {
+  font-size: 12px;
+  min-height: 30px;
+  padding: 6px 10px;
+}
+.rp-integrated .rp-muted {
+  font-size: 12px;
+}
+.rp-integrated .rp-head {
+  margin-bottom: 14px;
+}
+.rp-integrated .rp-head h1 {
+  margin-inline-end: auto;
+}
+.rp-integrated .rp-feature {
+  min-height: clamp(180px, 16vw, 280px);
+  border-radius: 12px;
+}
+.rp-integrated .rp-hero-text {
+  padding: 22px 26px;
+}
+.rp-integrated .rp-game-title {
+  font-size: clamp(26px, 3vw, 42px);
+}
+.rp-integrated .rp-hero-actions {
+  margin-top: 16px;
+}
+.rp-integrated .rp-shelf {
+  margin-top: 20px;
+}
+@media (max-width: 680px) {
+  .rp-studio.rp-integrated {
+    padding: 10px;
+  }
+  .rp-integrated .rp-panel {
+    padding: 10px;
+  }
+  .rp-integrated .rp-hero-text {
+    padding: 18px 14px 40px;
+  }
+}
+
+.rp-studio.rp-controller-host {
+  display: contents;
+}

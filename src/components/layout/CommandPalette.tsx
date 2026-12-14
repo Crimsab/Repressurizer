@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSettingsStore } from "../../stores/settingsStore";
+import { libraryTools, openLibraryTool } from "../studio/libraryTools";
 import { createPortal } from "react-dom";
 import {
   Backpack,
@@ -44,6 +45,7 @@ const GROUP_ORDER: PaletteGroup[] = ["views", "tools", "games"];
 
 export function CommandPalette() {
   const t = useT();
+  const it = useSettingsStore(s => s.language === "it");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -55,7 +57,7 @@ export function CommandPalette() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (document.querySelector(".rp-studio")) return;
+      if (document.querySelector("[data-library-tool],dialog[open]")) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setOpen((current) => !current);
@@ -94,8 +96,6 @@ export function CommandPalette() {
     const match = (label: string) => !normalized || label.toLocaleLowerCase().includes(normalized);
 
     const views: PaletteItem[] = [
-      { id: "studio", group: "views", label: useSettingsStore.getState().language === "it" ? "Scaffali e strumenti" : "Shelves & tools",
-        icon: <Stack size={14} />, run: () => window.dispatchEvent(new Event("repressurizer-studio")) },
       { id: "view-all", group: "views", label: t("sidebar.all"), icon: <SquaresFour size={14} />, run: () => setActiveCategory("all") },
       { id: "view-diary", group: "views", label: t("sidebar.diary"), icon: <Notebook size={14} />, run: () => setActiveCategory("diary") },
       ...collections.map((collection) => ({
@@ -123,6 +123,10 @@ export function CommandPalette() {
       { id: "tool-packs", group: "tools", label: t("toolbar.communityPacks"), icon: <Package size={14} />, run: () => openTool("community-packs") },
       { id: "tool-health", group: "tools", label: t("toolbar.metadataHealth"), icon: <Pulse size={14} />, run: () => openTool("metadata-health") },
       { id: "tool-friends", group: "tools", label: t("toolbar.friendCompare"), icon: <UsersThree size={14} />, run: () => openTool("friends") },
+      ...libraryTools.map(([id, Icon, italian, english]) => ({
+        id: "library-" + id, group: "tools" as const, label: it ? italian : english,
+        icon: <Icon size={14} />, run: () => openLibraryTool(id),
+      })),
       { id: "tool-timeline", group: "tools", label: t("toolbar.timeline"), icon: <CalendarBlank size={14} />, run: () => openTool("timeline") },
     ];
     const gameItems: PaletteItem[] =
@@ -141,7 +145,7 @@ export function CommandPalette() {
 
     const all = [...views, ...tools, ...gameItems];
     return all.filter((item) => (prefix ? item.group === prefix : match(item.label)));
-  }, [collections, games, query, setActiveCategory, t]);
+  }, [collections, games, query, setActiveCategory, t, it]);
 
   const flatItems = items;
 

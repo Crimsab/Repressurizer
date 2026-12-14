@@ -23,14 +23,75 @@ async function demo(page: Page) {
   await page.goto(process.env.STUDIO_HTML ? pathToFileURL(process.env.STUDIO_HTML).href : "/demo.html");
   await expect(page.locator(".rp-game-title")).toHaveText("Hades");
 }
-test("Studio shares the desktop search and returns to the library", async ({ page }) => {
+async function openTool(page: Page, name: string) {
+  await click(page, "More tools");
+  await page.getByRole("menuitem", { name: "Library tools", exact: true }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+test("classic library stays mounted while a new tool is open", async ({ page }) => {
+  await installTauriMock(page);
+  await page.setViewportSize({ width: 1280, height: 650 });
+  await page.goto("/");
+  const all = page.getByRole("button", { name: /All 11/ });
+  await expect(all).toBeVisible();
+  await expect(page.getByText("Shelves & tools")).toHaveCount(0);
+  await expect(page.locator(".rp-rail")).toHaveCount(0);
+  await shot(page, "classic-grid");
+  const grid = page.locator("[data-library-scroll]");
+  const key = await grid.evaluate((el) => {
+    el.scrollTop = 115;
+    el.setAttribute("data-probe", "mounted");
+    return el.scrollTop;
+  });
+  await openTool(page, "Game DNA, Wrapped, challenges & calendar");
+  const modal = page.locator("[data-library-tool=progress]");
+  await expect(modal.getByRole("button", { name: "Wrapped", exact: true })).toBeVisible();
+  await expect(grid).toHaveAttribute("data-probe", "mounted");
+  await shot(page, "classic-progress");
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  expect(await grid.evaluate((el) => el.scrollTop)).toBe(key);
+  await expect(all).toBeVisible();
+  const search = page.locator("[data-search-input]");
+  await search.fill("hades");
+  await click(page, "Save search");
+  await expect(page.getByLabel("Collection name")).toBeVisible();
+  await click(page, "Close");
+  await expect(search).toHaveValue("hades");
+  await openTool(page, "Shelves");
+  await expect(page.locator(".rp-tile").first()).toContainText(/hades/i);
+  await expect(search).toHaveCount(1);
+  await expect(all).toBeVisible();
+  await click(page, "Grid view");
+  await expect(grid).toBeVisible();
+  await expect(search).toHaveValue("hades");
+});
+test("classic tools open separately and leave categories unchanged", async ({ page }) => {
   await installTauriMock(page);
   await page.goto("/");
-  await click(page, "Shelves & tools");
-  await page.locator("[data-search-input]").fill("hades");
-  await expect(page.locator(".rp-tile").first()).toContainText(/hades/i);
-  await click(page, "Back to library");
-  await expect(page.locator("[data-search-input]")).toHaveValue("hades");
+  await expect(page.getByRole("button", { name: /All 11/ })).toBeVisible();
+  for (const [name, id] of [
+    ["AutoCat from examples", "examples"],
+    ["Library Doctor", "doctor"],
+    ["Series, editions, DLC & artwork", "catalog"],
+    ["Save files", "saves"],
+    ["Import other platforms", "transfer"],
+    ["Folders & smart collections", "lists"],
+  ]) {
+    await openTool(page, name);
+    const dialog = page.locator("[data-library-tool=" + id + "]");
+    await expect(dialog.locator(".rp-integrated > .rp-stack")).toBeVisible();
+    if (id === "doctor")
+      await expect(dialog.getByRole("button", { name: "Library Doctor" })).toHaveAttribute("aria-pressed", "true");
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("command-palette-input").fill("Wrapped");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-library-tool=progress]")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /All 11/ })).toBeVisible();
 });
 test("Studio collection from a natural search, folder and undo", async ({ page }) => {
   await demo(page);
@@ -94,13 +155,11 @@ test("Studio pages fit desktop and compact windows", async ({ page }) => {
 test("Studio imports, restores and verifies saves without a native bridge", async ({ page }) => {
   await demo(page);
   await click(page, "Importa");
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "games.csv",
-      mimeType: "text/csv",
-      buffer: Buffer.from("Name,Platform\nLocal Test,GOG\nPortal,Steam"),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "games.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("Name,Platform\nLocal Test,GOG\nPortal,Steam"),
+  });
   await expect(page.getByText("Anteprima importazione")).toBeVisible();
   await page.getByRole("button", { name: /Importa in locale/ }).click();
   await click(page, "Scaffali");

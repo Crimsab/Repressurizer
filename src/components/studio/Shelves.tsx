@@ -89,21 +89,23 @@ export function Shelves(props: Props) {
     <Queue.Provider value={queueControls}>
       <div className="rp-row rp-head">
         <h1>{tr("Scaffali", "Shelves")}</h1>
-        <label className="rp-search">
-          <MagnifyingGlass size={19} />
-          <input
-            type="search"
-            data-search-input
-            aria-label={tr("Cerca nella libreria", "Search library")}
-            value={raw}
-            onChange={(e) => {
-              expand("");
-              more(24);
-              set(e.target.value);
-            }}
-            placeholder={tr("Cerca giochi, generi o «mai giocati»", "Search games, genres or “unplayed”")}
-          />
-        </label>
+        {props.demo && (
+          <label className="rp-search">
+            <MagnifyingGlass size={19} />
+            <input
+              type="search"
+              data-search-input
+              aria-label={tr("Cerca nella libreria", "Search library")}
+              value={raw}
+              onChange={(e) => {
+                expand("");
+                more(24);
+                set(e.target.value);
+              }}
+              placeholder={tr("Cerca giochi, generi o «mai giocati»", "Search games, genres or “unplayed”")}
+            />
+          </label>
+        )}
         <button
           className="rp-button"
           onClick={() => edit()}
