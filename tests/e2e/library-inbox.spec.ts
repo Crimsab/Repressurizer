@@ -183,3 +183,47 @@ test("issue 127: Steam rate limits disable retries, and private or unknown data 
   await event.getByRole("button",{name:"Open Metadata Health"}).click();
   await expect(page.getByRole("dialog",{name:"Metadata Health Center"})).toBeVisible();
 });
+
+for (const rotateKey of [true, false]) {
+  test(`issue 127: achievement detail recovery with ${rotateKey ? "a replaced" : "the current"} API key`, async ({page}) => {
+    await page.goto("/");
+    await expect(page.getByRole("button", {name:/All 11/})).toBeVisible();
+    await page.evaluate(() => {
+      const api = (window as any).__TAURI_INTERNALS__;
+      const invoke = api.invoke.bind(api);
+      api.invoke = async (command: string, args: unknown, options: unknown) => {
+        if (command === "fetch_achievements") {
+          await new Promise<void>(resolve => { (window as any).releaseDetail = resolve; });
+          const response = await invoke(command, args, options);
+          (window as any).detailResolved = true;
+          return response;
+        }
+        return invoke(command, args, options);
+      };
+    });
+    await page.locator(".game-card").filter({hasText:"Hades"}).dblclick();
+    await page.getByTestId("game-detail-tabs").getByRole("button", {name:/Achievements/}).click();
+    await page.waitForFunction(() => !!(window as any).releaseDetail);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("game-detail-tabs")).toHaveCount(0);
+    await page.evaluate(async (rotate) => {
+      const {useProviderHealthStore:health} = await import("/src/stores/providerHealthStore.ts");
+      const {useLibraryInboxStore:inbox} = await import("/src/stores/libraryInboxStore.ts");
+      const {useSettingsStore:settings} = await import("/src/stores/settingsStore.ts");
+      if (rotate) settings.setState({apiKey:"new-test-key"});
+      health.getState().record("steam-achievements","auth",1145360);
+      inbox.getState().observeProviderHealth(health.getState().providers);
+      (window as any).releaseDetail();
+    },rotateKey);
+    await page.waitForFunction(() => !!(window as any).detailResolved);
+    const state = await page.evaluate(async () => {
+      const {useProviderHealthStore:health} = await import("/src/stores/providerHealthStore.ts");
+      const {useLibraryInboxStore:inbox} = await import("/src/stores/libraryInboxStore.ts");
+      return {
+        outcome: health.getState().providers["steam-achievements"]?.lastOutcome,
+        warning: inbox.getState().events.some(row => row.provider === "steam-achievements"),
+      };
+    });
+    expect(state).toEqual({outcome:rotateKey ? "auth" : "success",warning:rotateKey});
+  });
+}

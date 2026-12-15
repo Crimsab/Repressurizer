@@ -106,7 +106,9 @@ function mergeEvents(
       ...previous,
       appIds: event.appIds,
       count: event.count,
-      occurredAt: materiallyChanged ? event.occurredAt : previous.occurredAt,
+      // Provider cards show the actual attempt, including legacy cards that
+      // used a later library refresh time. A timestamp repair is not a new alert.
+      occurredAt: materiallyChanged || event.kind === "provider-error" ? event.occurredAt : previous.occurredAt,
       lastObservedAt: event.lastObservedAt,
       source: event.source,
       confidence: event.confidence,
@@ -162,7 +164,8 @@ export const useLibraryInboxStore = create<LibraryInboxState>((set, get) => ({
       return false;
     });
     const updates = incoming.filter(event => !state.disabledCategories.includes(event.category) &&
-      !current.some(row => row.id === event.id && row.lastObservedAt === event.lastObservedAt && row.context === event.context));
+      !current.some(row => row.id === event.id && row.occurredAt === event.occurredAt &&
+        row.lastObservedAt === event.lastObservedAt && row.context === event.context));
     if (!retired.size && !updates.length) return state;
     const events = mergeEvents(current, updates, state.disabledCategories);
     // A future failure can reuse the same stable ID. Undo must not change it.

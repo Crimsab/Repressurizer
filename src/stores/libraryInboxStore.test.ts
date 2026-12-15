@@ -112,3 +112,23 @@ describe("provider warnings (issue #127)", () => {
     expect(events()[0].status).toBe("unread");
   });
 });
+
+describe("legacy provider card timestamps", () => {
+  it.each(["reviewed", "snoozed"] as const)("repairs both timestamps on a %s card without reopening it", status => {
+    const store = useLibraryInboxStore.getState();
+    const provider = "steam-achievements";
+    const failed = recordProviderObservation(undefined, provider, "rate-limited", 2000);
+    useLibraryInboxStore.setState({ events: [], disabledCategories: [], history: [], hydrated: true });
+    store.observeProviderHealth({ [provider]: failed });
+    const [row] = useLibraryInboxStore.getState().events;
+    const snoozedUntil = status === "snoozed" ? Date.now() + 60_000 : null;
+    for (const lastObservedAt of [10000, 2000]) {
+      useLibraryInboxStore.setState({ events: [{...row, status, snoozedUntil, occurredAt: 10000, lastObservedAt}] });
+      store.observeProviderHealth({ [provider]: failed });
+      expect(useLibraryInboxStore.getState().events).toMatchObject([
+        { id: row.id, occurredAt: 2000, lastObservedAt: 2000, status, snoozedUntil },
+      ]);
+      expect(store.unreadCount()).toBe(0);
+    }
+  });
+});

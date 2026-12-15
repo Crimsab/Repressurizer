@@ -64,6 +64,25 @@ struct SchemaAchievement {
     icongray: Option<String>,
 }
 
+async fn read_player_response(
+    status: StatusCode,
+    body: impl std::future::Future<Output = reqwest::Result<String>>,
+) -> Result<Vec<PlayerAchievement>, String> {
+    let context = "Steam achievements request";
+    // A throttled or failed service needs no body. A readable 403, however,
+    // can distinguish a private profile from a rejected API key.
+    if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
+        check_steam_web_api_status(status, context)?;
+    }
+    match body.await {
+        Ok(text) => player_achievements(status, &text),
+        Err(error) => {
+            check_steam_web_api_status(status, context)?;
+            Err(request_error("Failed to read achievements response", error))
+        }
+    }
+}
+
 fn player_achievements(status: StatusCode, body: &str) -> Result<Vec<PlayerAchievement>, String> {
     let context = "Steam achievements request";
     // A profile privacy response may arrive as a 403 with a JSON body. Avoid
@@ -116,14 +135,8 @@ pub async fn fetch_achievements(
         .await
         .map_err(|error| request_error("Failed to fetch achievements", error))?;
 
-    let status = player_resp.status();
-
-    let player_text = player_resp
-        .text()
-        .await
-        .map_err(|error| request_error("Failed to read achievements response", error))?;
-
-    let player_achievements = player_achievements(status, &player_text)?;
+    let player_achievements =
+        read_player_response(player_resp.status(), player_resp.text()).await?;
 
     if player_achievements.is_empty() {
         return Ok(AchievementSummary {
@@ -220,14 +233,7 @@ pub async fn fetch_achievements_summary(
         .await
         .map_err(|error| request_error("Failed to fetch achievements", error))?;
 
-    let status = resp.status();
-
-    let text = resp
-        .text()
-        .await
-        .map_err(|error| request_error("Failed to read response", error))?;
-
-    let achievements = player_achievements(status, &text)?;
+    let achievements = read_player_response(resp.status(), resp.text()).await?;
     let total = achievements.len() as u32;
     let achieved = achievements.iter().filter(|a| a.achieved == 1).count() as u32;
 
@@ -237,6 +243,41 @@ pub async fn fetch_achievements_summary(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn denial_status_survives_an_unreadable_body() {
+        for status in [StatusCode::TOO_MANY_REQUESTS, StatusCode::BAD_GATEWAY] {
+            let result =
+                read_player_response(status, async { panic!("must not read this body") }).await;
+            assert!(result.err().unwrap().contains(status.as_str()));
+        }
+        let client = reqwest::Client::new();
+        for status in [
+            StatusCode::UNAUTHORIZED,
+            StatusCode::FORBIDDEN,
+            StatusCode::OK,
+        ] {
+            // Generate a reqwest error locally, without contacting Steam.
+            let error = client.get("invalid-url").build().unwrap_err();
+            let message = read_player_response(status, std::future::ready(Err(error)))
+                .await
+                .err()
+                .unwrap();
+            if status.is_success() {
+                assert!(message.contains("Failed to read"));
+            } else {
+                assert!(message.contains(status.as_str()));
+                assert!(message.contains("Steam Web API"));
+            }
+        }
+        let private = r#"{"playerstats":{"success":false,"error":"Profile is not public"}}"#;
+        let result = read_player_response(
+            StatusCode::FORBIDDEN,
+            std::future::ready(Ok(private.into())),
+        )
+        .await;
+        assert!(result.err().unwrap().contains("private"));
+    }
 
     #[test]
     fn distinguishes_no_stats_from_private_or_invalid_responses() {

@@ -236,9 +236,13 @@ export function GameDetailPage({ game, onClose }: GameDetailPageProps) {
 
       setLoadingAchievements(true);
       setAchError("");
+      const sameCredentials = () => {
+        const current = useSettingsStore.getState();
+        return steamId64 === current.steamId64 && apiKey === current.apiKey;
+      };
       try {
         const summary = await fetchAchievements(apiKey, steamId64, game.appid);
-        if (steamId64 !== useSettingsStore.getState().steamId64) return;
+        if (!sameCredentials()) return;
         // A successful explicit game refresh also recovers a previously failed summary.
         const health = useProviderHealthStore.getState();
         if (health.games["steam-achievements"]?.[game.appid]?.failureCount) {
@@ -249,9 +253,9 @@ export function GameDetailPage({ game, onClose }: GameDetailPageProps) {
         setAchievements(summary);
         useAchievementsStore.getState().setSummary(game.appid, summary);
       } catch (e) {
-        setAchError(String(e));
+        if (sameCredentials()) setAchError(String(e));
       } finally {
-        setLoadingAchievements(false);
+        if (sameCredentials()) setLoadingAchievements(false);
       }
     },
     [achError, achievements, apiKey, details, game.appid, loadingDetails, steamId64]

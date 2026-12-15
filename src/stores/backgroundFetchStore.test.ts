@@ -496,3 +496,68 @@ describe("Steam achievement provider failures", () => {
     expect(health.getState().games["steam-achievements"]?.[2].lastOutcome).toBe("success");
   });
 });
+
+it("flushes only completed achievement observations on Stop before reporting the run finished", async () => {
+  vi.stubGlobal("localStorage", createStorage());
+  let finish!: () => void;
+  const last = new Promise<void>(resolve => { finish = resolve; });
+  vi.doMock("@tauri-apps/api/core", () => ({
+    invoke: async (cmd: string, args: {appId:number}) => {
+      if (cmd !== "fetch_achievements_summary") return null;
+      if (args.appId === 2) throw new Error("Steam Web API HTTP 429 Too Many Requests");
+      if (args.appId === 3) await last;
+      return [10, 4];
+    }
+  }));
+  vi.resetModules();
+  const {useBackgroundFetchStore: fetch} = await import("./backgroundFetchStore");
+  const {useSettingsStore} = await import("./settingsStore");
+  const {useAchievementsStore: cache} = await import("./achievementsStore");
+  const {useProviderHealthStore: health} = await import("./providerHealthStore");
+  const provider = "steam-achievements";
+  useSettingsStore.getState().setSettings({ apiKey: "test-key", steamId64: "test-id", achievementsConcurrency: 3 });
+  health.getState().record(provider, "transient-error", 1);
+  fetch.getState().startAchievementsFetch([1, 2, 3].map(appId => ({ appId, name: "Game "+appId })));
+  await waitFor(() => cache.getState().getSummary(1)?.total === 10 &&
+    fetch.getState().achievementsRecentNames.length === 2, "first two outcomes");
+  fetch.getState().stopAchievementsFetch();
+  const stopped = health.getState();
+  finish();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(stopped.games[provider]?.[1].lastOutcome).toBe("success");
+  expect(stopped.games[provider]?.[2].lastOutcome).toBe("rate-limited");
+  expect(stopped.providers[provider]?.lastOutcome).toBe("rate-limited");
+  expect(health.getState().games[provider]?.[3]).toBeUndefined();
+  expect(cache.getState().getSummary(3)).toBeNull();
+  expect(health.getState().providers[provider]?.successCount).toBe(1);
+});
+
+it("ignores an achievement response from a replaced API key on the same account", async () => {
+  vi.stubGlobal("localStorage", createStorage());
+  let finish!: () => void;
+  let pending = false;
+  const response = new Promise<void>(resolve => { finish = resolve; });
+  vi.doMock("@tauri-apps/api/core", () => ({
+    invoke: async (cmd: string) => {
+      if (cmd !== "fetch_achievements_summary") return null;
+      pending = true;
+      await response;
+      return [10, 4];
+    }
+  }));
+  vi.resetModules();
+  const {useBackgroundFetchStore: fetch} = await import("./backgroundFetchStore");
+  const {useSettingsStore} = await import("./settingsStore");
+  const {useAchievementsStore: cache} = await import("./achievementsStore");
+  const {useProviderHealthStore: health} = await import("./providerHealthStore");
+  useSettingsStore.getState().setSettings({ apiKey: "previous", steamId64: "test-id" });
+  fetch.getState().startAchievementsFetch([{appId:1, name:"One"}]);
+  await waitFor(() => pending, "request with original credentials");
+  useSettingsStore.getState().setSettings({apiKey:"replacement"});
+  health.getState().record("steam-achievements","auth",1);
+  finish();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(fetch.getState().achievementsRunning).toBe(false);
+  expect(cache.getState().getSummary(1)).toBeNull();
+  expect(health.getState().providers["steam-achievements"]?.lastOutcome).toBe("auth");
+});
