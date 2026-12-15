@@ -467,3 +467,32 @@ describe("backgroundFetchStore run lifecycle", () => {
     });
   });
 });
+
+describe("Steam achievement provider failures", () => {
+  it("halts after a rate limit and keeps a cached count even if another reply succeeded", async () => {
+    vi.stubGlobal("localStorage", createStorage());
+    const calls: number[] = [];
+    vi.doMock("@tauri-apps/api/core", () => ({
+      invoke: async (cmd: string, args: {appId:number}) => {
+        if (cmd !== "fetch_achievements_summary") return null;
+        calls.push(args.appId);
+        if (args.appId === 2) return [10, 4];
+        throw new Error("Steam Web API HTTP 429 Too Many Requests");
+      }
+    }));
+    vi.resetModules();
+    const {useBackgroundFetchStore: fetch} = await import("./backgroundFetchStore");
+    const {useSettingsStore} = await import("./settingsStore");
+    const {useAchievementsStore: cache} = await import("./achievementsStore");
+    const {useProviderHealthStore: health} = await import("./providerHealthStore");
+    useSettingsStore.getState().setSettings({ apiKey: "test-key", steamId64: "test-id", achievementsConcurrency: 3 });
+    cache.getState().setSummary(1,{total:5,achieved:3,achievements:[]});
+    fetch.getState().startAchievementsFetch([1,2,3,4].map(appId=>({appId,name:"Game "+appId})));
+    await waitFor(()=>!fetch.getState().achievementsRunning, "rate-limited batch");
+    expect(calls).toEqual([1,2,3]);
+    expect(fetch.getState().achievementsFetched).toBe(3);
+    expect(cache.getState().getSummary(1)).toMatchObject({total:5,achieved:3});
+    expect(health.getState().providers["steam-achievements"]).toMatchObject({lastOutcome:"rate-limited",consecutiveFailures:1});
+    expect(health.getState().games["steam-achievements"]?.[2].lastOutcome).toBe("success");
+  });
+});

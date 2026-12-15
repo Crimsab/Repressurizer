@@ -8,6 +8,7 @@ import { useSteamRatingsStore } from "./steamRatingsStore";
 import { useFailedGamesStore } from "./failedGamesStore";
 import { useHltbIgnoredStore } from "./hltbIgnoredStore";
 import { useSettingsStore } from "./settingsStore";
+import { classifyProviderError, type ProviderOutcome } from "../lib/providerHealth";
 import { useProviderHealthStore } from "./providerHealthStore";
 import { extractReleaseYear } from "../lib/search";
 import { detailsPriceNeedsCurrencyRefresh } from "../lib/prices";
@@ -875,27 +876,41 @@ async function _runAchievementsLoop(items: Array<{ appId: number; name: string }
     const batch = items.slice(batchStart, batchStart + concurrency);
     _setState({ achievementsCurrentName: batch[0]?.name ?? "" });
 
-    await Promise.all(batch.map(async ({ appId, name }) => {
+    const observations = await Promise.all(batch.map(async ({ appId, name }) => {
       try {
         const [total, achieved] = await fetchAchievementsSummary(apiKey, steamId64, appId);
         if (!isCurrent()) return;
         useAchievementsStore.getState().setSummary(appId, { total, achieved, achievements: [] });
-        useProviderHealthStore.getState().record("steam-achievements", "success", appId);
         const label = total > 0 ? `${name} · ${achieved}/${total}` : `${name} · no achievements`;
         addToRecent("achievementsRecentNames", `✓ ${label}`);
-        console.log(`[Achievements] ✓ ${name}: ${achieved}/${total}`);
+        return { appId, outcome: total > 0 ? "success" as const : "missing" as const };
       } catch (e) {
         if (!isCurrent()) return;
-        useProviderHealthStore.getState().recordError("steam-achievements", e, appId);
-        console.warn(`[Achievements] ✗ ${name} (${appId}): ${e}`);
+        const outcome = classifyProviderError(e);
+        console.warn(`[Achievements] ✗ ${name} (${appId}): ${outcome}`);
         addToRecent("achievementsRecentNames", `✗ ${name}`);
+        return { appId, outcome };
       }
     }));
 
     if (!isCurrent()) return;
+    // Completion order is arbitrary. Keep one-game failures in diagnostics,
+    // a healthy response clears a temporary outage, and a 429/denial takes
+    // precedence over other replies already in flight.
+    const priority: Record<ProviderOutcome, number> = {
+      unavailable: 0, "transient-error": 1, missing: 2, success: 3, private: 4, auth: 5, "rate-limited": 6,
+    };
+    const results = observations.filter(item => item !== undefined)
+      .sort((a,b) => priority[a.outcome] - priority[b.outcome]);
+    useProviderHealthStore.getState().recordBatch("steam-achievements", results);
     fetched += batch.length;
     batchStart += concurrency;
     _setState({ achievementsFetched: Math.min(fetched, items.length) });
+    const outcome = results.at(-1)?.outcome;
+    if (outcome === "rate-limited" || outcome === "auth") {
+      _pendingAchievementItems.clear();
+      break;
+    }
 
     if (isCurrent() && batchStart < items.length) {
       if (!await abortableDelay(achievementsBatchDelayMs(), run.signal)) return;
@@ -904,7 +919,7 @@ async function _runAchievementsLoop(items: Array<{ appId: number; name: string }
 
   if (!_achievementsRun.finish(run)) return;
   console.log(`[Achievements] Done: ${fetched} processed`);
-  _setState({ achievementsRunning: false, achievementsCurrentName: "", achievementsFetched: items.length });
+  _setState({ achievementsRunning: false, achievementsCurrentName: "", achievementsFetched: fetched });
   drainPendingAchievements();
 }
 

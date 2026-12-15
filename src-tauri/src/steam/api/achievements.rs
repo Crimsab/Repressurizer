@@ -25,6 +25,8 @@ struct PlayerAchievementsResponse {
 
 #[derive(Debug, Deserialize)]
 struct PlayerAchievementsInner {
+    success: Option<bool>,
+    error: Option<String>,
     achievements: Option<Vec<PlayerAchievement>>,
 }
 
@@ -62,6 +64,40 @@ struct SchemaAchievement {
     icongray: Option<String>,
 }
 
+fn player_achievements(status: StatusCode, body: &str) -> Result<Vec<PlayerAchievement>, String> {
+    let context = "Steam achievements request";
+    // A profile privacy response may arrive as a 403 with a JSON body. Avoid
+    // treating every 403 as a broken key, or caching a partial response as zero.
+    let stats = serde_json::from_str::<PlayerAchievementsResponse>(body)
+        .ok()
+        .and_then(|response| response.playerstats);
+    if let Some(message) = stats.as_ref().and_then(|stats| stats.error.as_ref()) {
+        let reason = message.to_ascii_lowercase();
+        if reason.contains("not public") || reason.contains("private") {
+            return Err("Steam profile is private".into());
+        }
+        if (status.is_success() || status == StatusCode::BAD_REQUEST)
+            && (reason.contains("no stats") || reason.contains("no achievements"))
+        {
+            return Ok(Vec::new());
+        }
+    }
+    if status == StatusCode::NOT_FOUND {
+        return Err("No achievements for this game".into());
+    }
+    check_steam_web_api_status(status, context)?;
+    let invalid = || "Steam returned an incomplete achievements response".to_string();
+    let stats = stats.ok_or_else(invalid)?;
+    if stats.success == Some(false) || stats.error.is_some() {
+        return Err(invalid());
+    }
+    match stats.achievements {
+        Some(achievements) => Ok(achievements),
+        None if stats.success == Some(true) => Ok(Vec::new()),
+        None => Err(invalid()),
+    }
+}
+
 pub async fn fetch_achievements(
     api_key: String,
     steam_id64: String,
@@ -80,20 +116,14 @@ pub async fn fetch_achievements(
         .await
         .map_err(|error| request_error("Failed to fetch achievements", error))?;
 
-    check_achievements_status(player_resp.status(), "Steam achievements request")?;
+    let status = player_resp.status();
 
     let player_text = player_resp
         .text()
         .await
         .map_err(|error| request_error("Failed to read achievements response", error))?;
 
-    let player_data: PlayerAchievementsResponse = serde_json::from_str(&player_text)
-        .map_err(|_| "No achievements for this game".to_string())?;
-
-    let player_achievements = player_data
-        .playerstats
-        .and_then(|ps| ps.achievements)
-        .unwrap_or_default();
+    let player_achievements = player_achievements(status, &player_text)?;
 
     if player_achievements.is_empty() {
         return Ok(AchievementSummary {
@@ -190,25 +220,62 @@ pub async fn fetch_achievements_summary(
         .await
         .map_err(|error| request_error("Failed to fetch achievements", error))?;
 
-    check_achievements_status(resp.status(), "Steam achievements request")?;
+    let status = resp.status();
 
     let text = resp
         .text()
         .await
         .map_err(|error| request_error("Failed to read response", error))?;
 
-    let data: PlayerAchievementsResponse =
-        serde_json::from_str(&text).map_err(|_| "No achievements for this game".to_string())?;
-
-    let achievements = data
-        .playerstats
-        .and_then(|ps| ps.achievements)
-        .unwrap_or_default();
-
+    let achievements = player_achievements(status, &text)?;
     let total = achievements.len() as u32;
     let achieved = achievements.iter().filter(|a| a.achieved == 1).count() as u32;
 
     Ok((total, achieved))
 }
 
-// === Wishlist ===
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distinguishes_no_stats_from_private_or_invalid_responses() {
+        for status in [StatusCode::OK, StatusCode::BAD_REQUEST] {
+            let body = r#"{"playerstats":{"success":false,"error":"Requested app has no stats"}}"#;
+            assert!(player_achievements(status, body).unwrap().is_empty());
+        }
+        for status in [StatusCode::OK, StatusCode::FORBIDDEN] {
+            let body = r#"{"playerstats":{"success":false,"error":"Profile is not public"}}"#;
+            assert!(player_achievements(status, body)
+                .err()
+                .unwrap()
+                .contains("private"));
+        }
+        for body in [
+            "<html>bad gateway</html>",
+            "{}",
+            r#"{"playerstats":{"success":false,"error":"sensitive server message"}}"#,
+        ] {
+            let err = player_achievements(StatusCode::OK, body).err().unwrap();
+            assert!(err.contains("incomplete"));
+            assert!(!err.contains("sensitive"));
+        }
+    }
+
+    #[test]
+    fn keeps_status_errors_and_valid_counts() {
+        for status in [
+            StatusCode::FORBIDDEN,
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::BAD_GATEWAY,
+        ] {
+            assert!(player_achievements(status, "{}")
+                .err()
+                .unwrap()
+                .contains(status.as_str()));
+        }
+        let body =
+            r#"{"playerstats":{"success":true,"achievements":[{"apiname":"first","achieved":1}]}}"#;
+        assert_eq!(player_achievements(StatusCode::OK, body).unwrap().len(), 1);
+    }
+}

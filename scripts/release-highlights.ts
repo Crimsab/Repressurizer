@@ -1,4 +1,6 @@
 const RELEASE_HIGHLIGHTS: Record<string, string> = {
+  "1.0.1":
+    "Retry Steam achievement updates for just the affected games. Alerts clear from your inbox automatically when updates succeed.",
   "1.0.0":
     "The classic library adds smart collections, shelves and change history. Under More tools → Save files, opt into automatic local backups per game while the app is open. Restores are manual and require a preview and confirmation. Repressurizer makes a safety copy first and blocks restores into Steam folders.",
   "0.8.10":

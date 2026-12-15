@@ -32,6 +32,7 @@ import {
 import { useSteamAppIndexStore } from "./stores/steamAppIndexStore";
 import { useSteamRatingsStore } from "./stores/steamRatingsStore";
 import { useAppNameOverrideStore } from "./stores/appNameOverrideStore";
+import { useBackgroundFetchStore } from "./stores/backgroundFetchStore";
 import { useProviderHealthStore } from "./stores/providerHealthStore";
 import { useEntityJournalStore } from "./stores/entityJournalStore";
 import { useLibraryInboxStore } from "./stores/libraryInboxStore";
@@ -1001,6 +1002,18 @@ function AppContent() {
     };
   }, []);
 
+  // Achievement requests often finish well after the library refresh. Reconcile
+  // once at the end of each run, without refreshing Steam or writing per game.
+  useEffect(() => {
+    if (!interactiveStartupReady) return;
+    return useBackgroundFetchStore.subscribe((current, previous) => {
+      if (!previous.achievementsRunning || current.achievementsRunning) return;
+      const inbox = useLibraryInboxStore.getState();
+      const record = useProviderHealthStore.getState().providers["steam-achievements"];
+      if (inbox.hydrated && record) inbox.observeProviderHealth({ "steam-achievements": record });
+    });
+  }, [interactiveStartupReady]);
+
   // Load cached data from Rust file cache on startup
   useEffect(() => {
     if (!interactiveStartupReady) return;
@@ -1011,9 +1024,10 @@ function AppContent() {
     hydrateNotes();
     hydrateFamily();
     hydratePlayHistory();
-    hydrateProviderHealth();
+    void Promise.all([hydrateProviderHealth(), hydrateLibraryInbox()]).then(() => {
+      useLibraryInboxStore.getState().observeProviderHealth(useProviderHealthStore.getState().providers);
+    });
     hydrateEntityJournal();
-    hydrateLibraryInbox();
     hydrateCollectionTimeMachine();
     hydrateConflictResolver();
     hydrateProfiles();

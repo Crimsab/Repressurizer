@@ -58,20 +58,25 @@ converted into a local preset, saved list, or staged collection.
 
 ## Library Changes Inbox
 
-The Inbox records meaningful changes only after a successful source refresh.
-It covers library and installation changes, Family availability, missing or
-stale metadata, provider errors, AutoCat proposals, Diary inconsistencies,
-external collection edits, and HLTB drift.
+The Inbox tracks library and installation changes, Family availability,
+missing or stale metadata, provider errors, AutoCat proposals, Diary
+inconsistencies, external collection edits, and HLTB drift. Review, ignore,
+or snooze individual events. Preview bulk actions before applying them.
+Changes to Diary data can be undone.
 
-Events have stable IDs and are deduplicated. A temporary provider failure is
-recorded as an error and is never interpreted as a removed game. Review,
-accept, ignore, or snooze individual events, or inspect a bulk preview first.
-Actions that change Diary data are recorded and reversible.
+### Steam achievement updates
 
-The Inbox is a review surface, not an automatic cleanup job. It is populated
-after a successful refresh and does not turn a failed network request into a
-deletion. Use the source and provider details on an event to decide whether to
-apply it.
+If **Steam achievements update failed** appears, your games and collections
+are unchanged. Wait until the retry time shown on the card, then choose
+**Retry achievements**. Repressurizer requests only the affected games.
+The warning clears when Steam responds successfully.
+
+![Steam achievement retry in the Library Changes Inbox](../assets/screenshots/achievement-retry.png)
+
+A single timeout stays in **Metadata Health**. If an older warning has no
+game details, open **Metadata Health** to check the affected source. If
+Steam reports private data, check your Steam profile's game details privacy
+setting. If Steam rejects the API key, check it in **Settings**.
 
 ## Time Machine and conflict resolution
 

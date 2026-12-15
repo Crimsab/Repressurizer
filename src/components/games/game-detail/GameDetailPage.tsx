@@ -5,6 +5,8 @@ import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { useGameStore } from "../../../stores/gameStore";
 import { useCategoryStore } from "../../../stores/categoryStore";
+import { useProviderHealthStore } from "../../../stores/providerHealthStore";
+import { useLibraryInboxStore } from "../../../stores/libraryInboxStore";
 import { useAchievementsStore } from "../../../stores/achievementsStore";
 import {
   fetchGameDetails,
@@ -236,6 +238,14 @@ export function GameDetailPage({ game, onClose }: GameDetailPageProps) {
       setAchError("");
       try {
         const summary = await fetchAchievements(apiKey, steamId64, game.appid);
+        if (steamId64 !== useSettingsStore.getState().steamId64) return;
+        // A successful explicit game refresh also recovers a previously failed summary.
+        const health = useProviderHealthStore.getState();
+        if (health.games["steam-achievements"]?.[game.appid]?.failureCount) {
+          health.record("steam-achievements", summary.total ? "success" : "missing", game.appid);
+          const inbox = useLibraryInboxStore.getState();
+          if (inbox.hydrated) inbox.observeProviderHealth(useProviderHealthStore.getState().providers);
+        }
         setAchievements(summary);
         useAchievementsStore.getState().setSummary(game.appid, summary);
       } catch (e) {
