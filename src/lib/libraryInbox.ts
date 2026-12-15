@@ -242,7 +242,13 @@ export function providerHealthInboxEvents(
 ): LibraryInboxEvent[] {
   return Object.values(providers).flatMap((record) => {
     if (!record || record.lastOutcome === "success" || record.lastOutcome === "missing") return [];
-    return [makeEvent("provider-error", "provider", observedAt, {
+    // One timeout or a game without achievement data is not a provider outage.
+    // Keep the individual observation in Metadata Health for diagnostics.
+    if (record.provider === "steam-achievements" &&
+        (record.lastOutcome === "unavailable" ||
+          (record.lastOutcome === "transient-error" && record.consecutiveFailures < 2))) return [];
+    const attempted = Number.isFinite(record.lastAttemptAt) ? record.lastAttemptAt : observedAt;
+    return [makeEvent("provider-error", "provider", attempted, {
       importance: "error",
       source: record.provider,
       confidence: "high",

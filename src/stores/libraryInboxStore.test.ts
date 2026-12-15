@@ -1,3 +1,4 @@
+import { recordProviderObservation, type ProviderHealthRecord } from "../lib/providerHealth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../lib/tauri", () => ({ loadAppData: vi.fn(async () => null), saveAppData: vi.fn(async () => undefined) }));
@@ -54,5 +55,80 @@ describe("libraryInboxStore", () => {
       steamLibraryAppIds: [1, 2],
     });
     expect(useLibraryInboxStore.getState().events.find((item) => item.id === metadataId)?.status).toBe("unread");
+  });
+});
+
+describe("provider warnings (issue #127)", () => {
+  const provider = "steam-achievements" as const;
+  const store = useLibraryInboxStore.getState();
+  const events = () => useLibraryInboxStore.getState().events;
+  const observe = (record: ProviderHealthRecord) => store.observeProviderHealth({ [provider]: record });
+  const failure = recordProviderObservation(undefined, provider, "transient-error", 1_000);
+  const outage = recordProviderObservation(failure, provider, "transient-error", 2_000);
+  beforeEach(() => useLibraryInboxStore.setState({
+    events: [], history: [], disabledCategories: [], snapshot: null, hydrated: true,
+  }));
+
+  it("keeps a single transient miss or an unsupported game out of the provider inbox", () => {
+    observe(failure);
+    expect(events()).toEqual([]);
+    observe(recordProviderObservation(failure, provider, "unavailable", 3_000));
+    expect(events()).toEqual([]);
+  });
+
+  it("uses the time of the failed request, not the next unrelated library refresh", () => {
+    observe(outage);
+    expect(events()).toMatchObject([{ occurredAt: 2_000, lastObservedAt: 2_000 }]);
+    const original = events();
+    observe(outage);
+    expect(events()).toBe(original);
+  });
+
+  it("clears legacy warnings after a successful sync and preserves unrelated rows", () => {
+    const other = event("other");
+    const legacy = { ...other, id: "legacy", kind: "provider-error" as const, category: "provider" as const,
+      provider, context: "transient-error", lastObservedAt: Date.now() };
+    useLibraryInboxStore.setState({ events: [legacy, other] });
+    observe(recordProviderObservation(outage, provider, "success", 3_000));
+    expect(events()).toEqual([other]);
+    expect(store.unreadCount()).toBe(1);
+    observe(recordProviderObservation(outage, provider, "rate-limited", 4_000));
+    expect(events()[0].context).toBe("rate-limited");
+    observe(recordProviderObservation(outage, provider, "missing", 5_000));
+    expect(events()).toEqual([other]);
+  });
+
+  it("keeps a reviewed warning quiet, replaces superseded warnings and reopens after recovery", () => {
+    observe(outage);
+    store.transition([events()[0].id], "reviewed");
+    observe(recordProviderObservation(outage, provider, "transient-error", 3_000));
+    expect(store.unreadCount()).toBe(0);
+    observe(recordProviderObservation(outage, provider, "rate-limited", 4_000));
+    expect(events()).toMatchObject([{context:"rate-limited",status:"unread"}]);
+    observe(recordProviderObservation(outage, provider, "success", 5_000));
+    observe(recordProviderObservation(outage, provider, "transient-error", 6_000));
+    expect(events()).toMatchObject([{context:"transient-error",status:"unread"}]);
+    store.undoLastAction();
+    expect(events()[0].status).toBe("unread");
+  });
+});
+
+describe("legacy provider card timestamps", () => {
+  it.each(["reviewed", "snoozed"] as const)("repairs both timestamps on a %s card without reopening it", status => {
+    const store = useLibraryInboxStore.getState();
+    const provider = "steam-achievements";
+    const failed = recordProviderObservation(undefined, provider, "rate-limited", 2000);
+    useLibraryInboxStore.setState({ events: [], disabledCategories: [], history: [], hydrated: true });
+    store.observeProviderHealth({ [provider]: failed });
+    const [row] = useLibraryInboxStore.getState().events;
+    const snoozedUntil = status === "snoozed" ? Date.now() + 60_000 : null;
+    for (const lastObservedAt of [10000, 2000]) {
+      useLibraryInboxStore.setState({ events: [{...row, status, snoozedUntil, occurredAt: 10000, lastObservedAt}] });
+      store.observeProviderHealth({ [provider]: failed });
+      expect(useLibraryInboxStore.getState().events).toMatchObject([
+        { id: row.id, occurredAt: 2000, lastObservedAt: 2000, status, snoozedUntil },
+      ]);
+      expect(store.unreadCount()).toBe(0);
+    }
   });
 });

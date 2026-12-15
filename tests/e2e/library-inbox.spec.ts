@@ -90,3 +90,140 @@ test("Inbox preferences and filters remain usable on mobile", async ({ page }, t
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
   await capture(page, testInfo, "library-inbox-mobile");
 });
+
+test("issue 127: retry only failed achievement games and clear the warning without refreshing the library", async ({page},testInfo)=>{
+  await page.goto("/");
+  await expect(page.getByRole("button",{name:/All 11/})).toBeVisible();
+  await page.evaluate(async()=>{
+    const {useProviderHealthStore:health}=await import("/src/stores/providerHealthStore.ts");
+    const {useLibraryInboxStore:inbox}=await import("/src/stores/libraryInboxStore.ts");
+    const at=Date.now()-3_600_000;
+    health.getState().recordBatch("steam-achievements",[
+      {appId:753640,outcome:"success",observedAt:at},
+      {appId:632470,outcome:"transient-error",observedAt:at+10},
+      {appId:1145360,outcome:"transient-error",observedAt:at+20},
+    ]);
+    inbox.setState({events:[],history:[],hydrated:true});
+    inbox.getState().observeProviderHealth(health.getState().providers);
+    const api=(window as any).__TAURI_INTERNALS__;
+    const invoke=api.invoke.bind(api);
+    const calls:number[]=[];
+    (window as any).retryCalls=calls;
+    api.invoke=async(cmd:string,args:any,options:any)=>{
+      if(cmd==="fetch_library")calls.push(-1);
+      if(cmd==="fetch_achievements_summary")calls.push(args.appId);
+      return invoke(cmd,args,options);
+    };
+  });
+  const dialog=await openInbox(page);
+  const event=dialog.getByTestId("inbox-event-provider-error");
+  await expect(event).toContainText("Steam achievements update failed");
+  await expect(event).toContainText("Hades");
+  await expect(event).not.toContainText("transient-error");
+  await expect(event).not.toContainText("steam-achievements");
+  await expect(event).not.toContainText("Outer Wilds");
+  await expect(event.getByRole("button",{name:"Accept"})).toHaveCount(0);
+  await capture(page,testInfo,"achievement-inbox");
+  await page.setViewportSize({width:320,height:760});
+  expect(await event.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({width:390,height:844});
+  await capture(page,testInfo,"achievement-inbox-mobile");
+  await page.setViewportSize({width:1366,height:900});
+  if(process.env.ISSUE_SHOTS)await event.screenshot({path:process.env.ISSUE_SHOTS+"/achievement-inbox.png", animations:"disabled"});
+  await event.getByRole("button",{name:"Retry achievements"}).click();
+  await expect(event).toHaveCount(0);
+  await expect(page.getByText("Achievements updated.", {exact:true})).toBeVisible();
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(()=>(window as any).retryCalls.sort((a:number,b:number)=>a-b))).toEqual([632470,1145360]);
+  await expect(page.getByRole("button",{name:/All 11/})).toBeVisible();
+});
+
+test("issue 127: recover on launch from a persisted v1.0.0 achievement warning",async({page})=>{
+  await page.addInitScript(()=>{
+    const provider="steam-achievements";
+    const attempt=Date.now()-5000;
+    localStorage.setItem("repressurizer-app-data:library-inbox.json",JSON.stringify({
+      version:1,events:[{id:"old",kind:"provider-error",provider,category:"provider",status:"unread",source:provider,
+        occurredAt:attempt,lastObservedAt:Date.now(),context:"transient-error",appIds:[],count:0,importance:"error",
+        confidence:"high",recommendedAction:"refresh-provider"}],
+    }));
+    localStorage.setItem("repressurizer-app-data:provider-health.json",JSON.stringify({
+      version:1,providers:{[provider]:{provider,lastOutcome:"success",lastSuccessAt:attempt,lastAttemptAt:attempt,
+        consecutiveFailures:0,successCount:1,failureCount:1,missingCount:0}},games:{},
+    }));
+  });
+  await page.goto("/");
+  await expect(page.getByRole("button",{name:/All 11/})).toBeVisible();
+  const dialog=await openInbox(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("inbox-event-provider-error")).toHaveCount(0);
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem("repressurizer-app-data:library-inbox.json")!).events.some((e:any)=>e.id==="old"))).toBe(false);
+});
+
+test("issue 127: Steam rate limits disable retries, and private or unknown data has an actionable fallback", async ({page})=>{
+  await page.goto("/");
+  await expect(page.getByRole("button",{name:/All 11/})).toBeVisible();
+  await page.evaluate(async()=>{
+    const {useProviderHealthStore:health}=await import("/src/stores/providerHealthStore.ts");
+    const {useLibraryInboxStore:inbox}=await import("/src/stores/libraryInboxStore.ts");
+    health.getState().record("steam-achievements","rate-limited",1145360);
+    inbox.getState().observeProviderHealth(health.getState().providers);
+  });
+  const dialog=await openInbox(page);
+  const event=dialog.getByTestId("inbox-event-provider-error").filter({hasText:"Steam achievements"});
+  await expect(event.getByRole("button",{name:"Retry achievements"})).toBeDisabled();
+  await expect(event).toContainText("Retry after");
+  await page.evaluate(async()=>{
+    const {useProviderHealthStore:health}=await import("/src/stores/providerHealthStore.ts");
+    const {useLibraryInboxStore:inbox}=await import("/src/stores/libraryInboxStore.ts");
+    health.getState().record("steam-achievements","private",1145360);
+    inbox.getState().observeProviderHealth(health.getState().providers);
+  });
+  await expect(event).toContainText("profile privacy");
+  await event.getByRole("button",{name:"Open Metadata Health"}).click();
+  await expect(page.getByRole("dialog",{name:"Metadata Health Center"})).toBeVisible();
+});
+
+for (const rotateKey of [true, false]) {
+  test(`issue 127: achievement detail recovery with ${rotateKey ? "a replaced" : "the current"} API key`, async ({page}) => {
+    await page.goto("/");
+    await expect(page.getByRole("button", {name:/All 11/})).toBeVisible();
+    await page.evaluate(() => {
+      const api = (window as any).__TAURI_INTERNALS__;
+      const invoke = api.invoke.bind(api);
+      api.invoke = async (command: string, args: unknown, options: unknown) => {
+        if (command === "fetch_achievements") {
+          await new Promise<void>(resolve => { (window as any).releaseDetail = resolve; });
+          const response = await invoke(command, args, options);
+          (window as any).detailResolved = true;
+          return response;
+        }
+        return invoke(command, args, options);
+      };
+    });
+    await page.locator(".game-card").filter({hasText:"Hades"}).dblclick();
+    await page.getByTestId("game-detail-tabs").getByRole("button", {name:/Achievements/}).click();
+    await page.waitForFunction(() => !!(window as any).releaseDetail);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("game-detail-tabs")).toHaveCount(0);
+    await page.evaluate(async (rotate) => {
+      const {useProviderHealthStore:health} = await import("/src/stores/providerHealthStore.ts");
+      const {useLibraryInboxStore:inbox} = await import("/src/stores/libraryInboxStore.ts");
+      const {useSettingsStore:settings} = await import("/src/stores/settingsStore.ts");
+      if (rotate) settings.setState({apiKey:"new-test-key"});
+      health.getState().record("steam-achievements","auth",1145360);
+      inbox.getState().observeProviderHealth(health.getState().providers);
+      (window as any).releaseDetail();
+    },rotateKey);
+    await page.waitForFunction(() => !!(window as any).detailResolved);
+    const state = await page.evaluate(async () => {
+      const {useProviderHealthStore:health} = await import("/src/stores/providerHealthStore.ts");
+      const {useLibraryInboxStore:inbox} = await import("/src/stores/libraryInboxStore.ts");
+      return {
+        outcome: health.getState().providers["steam-achievements"]?.lastOutcome,
+        warning: inbox.getState().events.some(row => row.provider === "steam-achievements"),
+      };
+    });
+    expect(state).toEqual({outcome:rotateKey ? "auth" : "success",warning:rotateKey});
+  });
+}

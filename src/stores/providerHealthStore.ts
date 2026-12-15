@@ -34,6 +34,7 @@ interface ProviderHealthState extends PersistedProviderHealth {
   clearProvider: (provider: MetadataProvider) => void;
 }
 
+let hydrating: Promise<void> | undefined;
 let persistTimer: ReturnType<typeof setTimeout> | undefined;
 
 function queuePersist(state: Pick<ProviderHealthState, "providers" | "games">) {
@@ -59,19 +60,30 @@ function parsePersisted(raw: string | null): PersistedProviderHealth | null {
   }
 }
 
-export const useProviderHealthStore = create<ProviderHealthState>((set) => ({
+export const useProviderHealthStore = create<ProviderHealthState>((set, get) => ({
   version: SCHEMA_VERSION,
   providers: {},
   games: {},
   hydrated: false,
 
   hydrate: async () => {
-    const persisted = parsePersisted(await loadAppData(STORAGE_KEY).catch(() => null));
-    set({
-      providers: persisted?.providers ?? {},
-      games: persisted?.games ?? {},
-      hydrated: true,
-    });
+    if (get().hydrated) return;
+    if (hydrating) return hydrating;
+    hydrating = (async () => {
+      const persisted = parsePersisted(await loadAppData(STORAGE_KEY).catch(() => null));
+      set(state => {
+        // A live request can finish before the startup read. Never replace
+        // its result with an old failure from disk.
+        const providers = { ...persisted?.providers, ...state.providers };
+        const games = { ...persisted?.games };
+        for (const key of Object.keys(state.games) as MetadataProvider[]) {
+          games[key] = { ...games[key], ...state.games[key] };
+        }
+        if (Object.keys(state.providers).length) queuePersist({ providers, games });
+        return { providers, games, hydrated: true };
+      });
+    })().finally(() => { hydrating = undefined; });
+    return hydrating;
   },
 
   record: (provider, outcome, appId, observedAt) =>
@@ -125,6 +137,11 @@ export const useProviderHealthStore = create<ProviderHealthState>((set) => ({
             observation.observedAt,
           );
         }
+      }
+      // Concurrent denials are one cooldown, not one exponential step per game.
+      if (provider === "steam-achievements" && providerRecord?.lastOutcome === "rate-limited") {
+        const previous = state.providers[provider];
+        providerRecord.consecutiveFailures = previous?.lastOutcome === "rate-limited" ? previous.consecutiveFailures + 1 : 1;
       }
       const providers = { ...state.providers, [provider]: providerRecord };
       const games = { ...state.games, [provider]: providerGames };

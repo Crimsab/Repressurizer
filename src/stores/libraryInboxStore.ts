@@ -106,7 +106,9 @@ function mergeEvents(
       ...previous,
       appIds: event.appIds,
       count: event.count,
-      occurredAt: materiallyChanged ? event.occurredAt : previous.occurredAt,
+      // Provider cards show the actual attempt, including legacy cards that
+      // used a later library refresh time. A timestamp repair is not a new alert.
+      occurredAt: materiallyChanged || event.kind === "provider-error" ? event.occurredAt : previous.occurredAt,
       lastObservedAt: event.lastObservedAt,
       source: event.source,
       confidence: event.confidence,
@@ -151,9 +153,29 @@ export const useLibraryInboxStore = create<LibraryInboxState>((set, get) => ({
   }),
 
   observeProviderHealth: (providers) => set((state) => {
-    const events = mergeEvents(state.events, providerHealthInboxEvents(providers), state.disabledCategories);
-    persist({ ...state, events });
-    return { events };
+    const incoming = providerHealthInboxEvents(providers);
+    // An inbox card represents a current problem, not an append-only log. Only
+    // reconcile providers actually observed, including cards saved by 1.0.0.
+    const activeIds = new Set(incoming.map(event => event.id));
+    const retired = new Set<string>();
+    const current = state.events.filter(event => {
+      if (event.kind !== "provider-error" || !event.provider || !providers[event.provider] || activeIds.has(event.id)) return true;
+      retired.add(event.id);
+      return false;
+    });
+    const updates = incoming.filter(event => !state.disabledCategories.includes(event.category) &&
+      !current.some(row => row.id === event.id && row.occurredAt === event.occurredAt &&
+        row.lastObservedAt === event.lastObservedAt && row.context === event.context));
+    if (!retired.size && !updates.length) return state;
+    const events = mergeEvents(current, updates, state.disabledCategories);
+    // A future failure can reuse the same stable ID. Undo must not change it.
+    const history = retired.size ? state.history.map(entry => ({
+      ...entry,
+      eventIds: entry.eventIds.filter(id => !retired.has(id)),
+      previous: entry.previous.filter(item => !retired.has(item.id)),
+    })).filter(entry => entry.previous.length) : state.history;
+    persist({ ...state, events, history });
+    return { events, history };
   }),
 
   addAutoCatProposal: (name, matchCount) => set((state) => {

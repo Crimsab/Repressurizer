@@ -22,6 +22,7 @@ import { useDiaryStore } from "../../stores/diaryStore";
 import { useGameStore } from "../../stores/gameStore";
 import { useLibraryInboxStore } from "../../stores/libraryInboxStore";
 import { useStatusStore } from "../../stores/statusStore";
+import { ProviderAction, providerCopy } from "./ProviderAction";
 import { DialogOverlay } from "../ui/DialogOverlay";
 import { ResizableDialogPanel } from "../ui/ResizableDialogPanel";
 
@@ -157,7 +158,7 @@ export function LibraryChangesInbox({ onClose, onOpenAutoCat, onRefresh }: { onC
                 <Preferences disabled={disabledCategories} onToggle={setCategoryEnabled} />
               ) : visibleEvents.length > 0 ? (
                 <div className="space-y-2">
-                  {visibleEvents.map((event) => <InboxCard key={event.id} event={event} gameNames={event.appIds.map((appId) => games[appId]?.name).filter((name): name is string => !!name)} selected={selected.includes(event.id)} onSelect={(checked) => setSelected((current) => checked ? [...new Set([...current, event.id])] : current.filter((id) => id !== event.id))} onAction={(status) => applyAction([event], status)} onDeepLink={() => deepLink(event)} />)}
+                  {visibleEvents.map((event) => <InboxCard key={event.id} event={event} gameNames={event.appIds.map((appId) => games[appId]?.name).filter((name): name is string => !!name)} selected={selected.includes(event.id)} onSelect={(checked) => setSelected((current) => checked ? [...new Set([...current, event.id])] : current.filter((id) => id !== event.id))} onAction={(status) => applyAction([event], status)} onDeepLink={() => deepLink(event)} onClose={onClose} onRefresh={onRefresh} />)}
                 </div>
               ) : (
                 <div className="flex min-h-72 flex-col items-center justify-center text-center"><Check size={32} weight="duotone" className="mb-3 text-repressurizer-accent" /><p className="text-sm font-medium text-repressurizer-text">{t("inbox.empty")}</p><p className="mt-1 max-w-sm text-xs text-repressurizer-text-faint">{t("inbox.empty.description")}</p></div>
@@ -183,17 +184,19 @@ function filterMatches(event: LibraryInboxEvent, filter: InboxFilter, now: numbe
   return event.category === filter;
 }
 
-function InboxCard({ event, gameNames, selected, onSelect, onAction, onDeepLink }: { event: LibraryInboxEvent; gameNames: string[]; selected: boolean; onSelect: (checked: boolean) => void; onAction: (status: InboxEventStatus) => void; onDeepLink: () => void }) {
+function InboxCard({ event, gameNames, selected, onSelect, onAction, onDeepLink, onClose, onRefresh }: { onClose: () => void; onRefresh: () => void; event: LibraryInboxEvent; gameNames: string[]; selected: boolean; onSelect: (checked: boolean) => void; onAction: (status: InboxEventStatus) => void; onDeepLink: () => void }) {
   const t = useT();
   const sample = gameNames.slice(0, 3).join(", ");
-  const detail = t(`inbox.event.${event.kind}.detail` as TranslationKey, { count: event.count, games: sample || t("inbox.unknownGames"), context: event.context ?? "" });
+  const provider = event.kind === "provider-error" ? providerCopy(event, t) : null;
+  const detail = provider?.detail ?? t(`inbox.event.${event.kind}.detail` as TranslationKey, { count: event.count, games: sample || t("inbox.unknownGames"), context: event.context ?? "" });
   return <article data-testid={`inbox-event-${event.kind}`} className={`rounded-xl border p-3 transition-colors sm:p-4 ${selected ? "border-repressurizer-accent/50 bg-repressurizer-accent/5" : "border-repressurizer-border-subtle bg-repressurizer-bg/55"}`}>
     <div className="flex items-start gap-3">
       <input type="checkbox" aria-label={t("inbox.selectEvent")} checked={selected} onChange={(event) => onSelect(event.target.checked)} className="mt-1 accent-repressurizer-accent" />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="text-sm font-medium text-repressurizer-text">{t(`inbox.event.${event.kind}.title` as TranslationKey, { count: event.count })}</h3><p className="mt-1 text-xs leading-relaxed text-repressurizer-text-muted">{detail}</p></div><span className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${event.importance === "error" ? "border-repressurizer-danger/25 bg-repressurizer-danger/10 text-repressurizer-danger" : event.importance === "important" ? "border-amber-400/25 bg-amber-400/10 text-amber-300" : "border-repressurizer-border text-repressurizer-text-faint"}`}>{t(`inbox.importance.${event.importance}` as TranslationKey)}</span></div>
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-repressurizer-text-faint"><span>{event.source}</span><span>{t("inbox.confidence", { level: t(`inbox.confidence.${event.confidence}` as TranslationKey) })}</span><span>{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(event.occurredAt)}</span></div>
-        <div className="mt-3 flex flex-wrap gap-1.5"><ActionButton icon={<Check size={12} />} label={t("inbox.accept")} onClick={() => onAction("accepted")} /><ActionButton icon={<Eye size={12} />} label={t("inbox.review")} onClick={() => onAction("reviewed")} /><ActionButton icon={<Clock size={12} />} label={t("inbox.snooze")} onClick={() => onAction("snoozed")} /><ActionButton icon={<Prohibit size={12} />} label={t("inbox.ignore")} onClick={() => onAction("ignored")} /><ActionButton icon={<GameController size={12} />} label={t(`inbox.action.${event.recommendedAction}` as TranslationKey)} onClick={onDeepLink} /></div>
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="text-sm font-medium text-repressurizer-text">{provider?.title ?? t(`inbox.event.${event.kind}.title` as TranslationKey, { count: event.count })}</h3><p className="mt-1 text-xs leading-relaxed text-repressurizer-text-muted">{detail}</p></div><span className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${event.importance === "error" ? "border-repressurizer-danger/25 bg-repressurizer-danger/10 text-repressurizer-danger" : event.importance === "important" ? "border-amber-400/25 bg-amber-400/10 text-amber-300" : "border-repressurizer-border text-repressurizer-text-faint"}`}>{t(`inbox.importance.${event.importance}` as TranslationKey)}</span></div>
+        {provider && <ProviderAction event={event} onClose={onClose} onRefresh={onRefresh} />}
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-repressurizer-text-faint">{!provider && <><span>{event.source}</span><span>{t("inbox.confidence", { level: t(`inbox.confidence.${event.confidence}` as TranslationKey) })}</span></>}<span>{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(event.occurredAt)}</span></div>
+        <div className="mt-3 flex flex-wrap gap-1.5">{!provider && <ActionButton icon={<Check size={12} />} label={t("inbox.accept")} onClick={() => onAction("accepted")} />}<ActionButton icon={<Eye size={12} />} label={t("inbox.review")} onClick={() => onAction("reviewed")} /><ActionButton icon={<Clock size={12} />} label={t("inbox.snooze")} onClick={() => onAction("snoozed")} /><ActionButton icon={<Prohibit size={12} />} label={t("inbox.ignore")} onClick={() => onAction("ignored")} />{!provider && <ActionButton icon={<GameController size={12} />} label={t(`inbox.action.${event.recommendedAction}` as TranslationKey)} onClick={onDeepLink} />}</div>
       </div>
     </div>
   </article>;

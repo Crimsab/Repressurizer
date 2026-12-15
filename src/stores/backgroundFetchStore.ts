@@ -8,6 +8,7 @@ import { useSteamRatingsStore } from "./steamRatingsStore";
 import { useFailedGamesStore } from "./failedGamesStore";
 import { useHltbIgnoredStore } from "./hltbIgnoredStore";
 import { useSettingsStore } from "./settingsStore";
+import { classifyProviderError, type ProviderOutcome } from "../lib/providerHealth";
 import { useProviderHealthStore } from "./providerHealthStore";
 import { extractReleaseYear } from "../lib/search";
 import { detailsPriceNeedsCurrencyRefresh } from "../lib/prices";
@@ -326,7 +327,19 @@ export const useBackgroundFetchStore = create<BackgroundFetchState>((set, get) =
         achievementsCurrentName: "",
         achievementsRecentNames: [],
       });
-      launchRun("Achievements", _achievementsRun, run, () => _runAchievementsLoop(items, run), () => {
+      launchRun("Achievements", _achievementsRun, run, async () => {
+        // API key rotation does not change the active account or runtime generation.
+        const unsubscribe = useSettingsStore.subscribe((next, prev) => {
+          if (next.apiKey !== prev.apiKey && _achievementsRun.isCurrent(run)) {
+            _getState().stopAchievementsFetch();
+          }
+        });
+        try {
+          await _runAchievementsLoop(items, run);
+        } finally {
+          unsubscribe();
+        }
+      }, () => {
         _setState({ achievementsRunning: false, achievementsCurrentName: "" });
       });
     },
@@ -854,6 +867,12 @@ async function _runHltbLoop(items: Array<{ appId: number; name: string }>, run: 
 
 // ── Achievements loop (concurrent batches, like HLTB) ─────────────────────────
 
+// Completion order is arbitrary. A healthy response clears a temporary
+// outage, but a denial or rate limit wins over other responses in flight.
+const achievementPriority: Record<ProviderOutcome, number> = {
+  unavailable: 0, "transient-error": 1, missing: 2, success: 3, private: 4, auth: 5, "rate-limited": 6,
+};
+
 async function _runAchievementsLoop(items: Array<{ appId: number; name: string }>, run: RunToken) {
   const isCurrent = () => _achievementsRun.isCurrent(run);
   const { apiKey, steamId64 } = useSettingsStore.getState();
@@ -875,27 +894,50 @@ async function _runAchievementsLoop(items: Array<{ appId: number; name: string }
     const batch = items.slice(batchStart, batchStart + concurrency);
     _setState({ achievementsCurrentName: batch[0]?.name ?? "" });
 
-    await Promise.all(batch.map(async ({ appId, name }) => {
-      try {
-        const [total, achieved] = await fetchAchievementsSummary(apiKey, steamId64, appId);
+    const completed: Array<{ appId: number; outcome: ProviderOutcome }> = [];
+    // Stop aborts synchronously, before the Inbox reads the last completed
+    // batch. Flush accepted results now, without waiting for slow requests.
+    const flush = () => {
+      if (!completed.length) return;
+      completed.sort((a, b) => achievementPriority[a.outcome] - achievementPriority[b.outcome]);
+      const outcome = completed.at(-1)?.outcome;
+      useProviderHealthStore.getState().recordBatch("steam-achievements", completed.splice(0));
+      return outcome;
+    };
+    run.signal.addEventListener("abort", flush, { once: true });
+    try {
+      await Promise.all(batch.map(async ({ appId, name }) => {
+        let summary: [number, number];
+        try {
+          summary = await fetchAchievementsSummary(apiKey, steamId64, appId);
+        } catch (e) {
+          if (!isCurrent()) return;
+          const outcome = classifyProviderError(e);
+          completed.push({ appId, outcome });
+          console.warn(`[Achievements] ✗ ${name} (${appId}): ${outcome}`);
+          addToRecent("achievementsRecentNames", `✗ ${name}`);
+          return;
+        }
         if (!isCurrent()) return;
+        const [total, achieved] = summary;
+        completed.push({ appId, outcome: total > 0 ? "success" : "missing" });
         useAchievementsStore.getState().setSummary(appId, { total, achieved, achievements: [] });
-        useProviderHealthStore.getState().record("steam-achievements", "success", appId);
         const label = total > 0 ? `${name} · ${achieved}/${total}` : `${name} · no achievements`;
         addToRecent("achievementsRecentNames", `✓ ${label}`);
-        console.log(`[Achievements] ✓ ${name}: ${achieved}/${total}`);
-      } catch (e) {
-        if (!isCurrent()) return;
-        useProviderHealthStore.getState().recordError("steam-achievements", e, appId);
-        console.warn(`[Achievements] ✗ ${name} (${appId}): ${e}`);
-        addToRecent("achievementsRecentNames", `✗ ${name}`);
-      }
-    }));
+      }));
+    } finally {
+      run.signal.removeEventListener("abort", flush);
+    }
 
     if (!isCurrent()) return;
+    const outcome = flush();
     fetched += batch.length;
     batchStart += concurrency;
     _setState({ achievementsFetched: Math.min(fetched, items.length) });
+    if (outcome === "rate-limited" || outcome === "auth") {
+      _pendingAchievementItems.clear();
+      break;
+    }
 
     if (isCurrent() && batchStart < items.length) {
       if (!await abortableDelay(achievementsBatchDelayMs(), run.signal)) return;
@@ -904,7 +946,7 @@ async function _runAchievementsLoop(items: Array<{ appId: number; name: string }
 
   if (!_achievementsRun.finish(run)) return;
   console.log(`[Achievements] Done: ${fetched} processed`);
-  _setState({ achievementsRunning: false, achievementsCurrentName: "", achievementsFetched: items.length });
+  _setState({ achievementsRunning: false, achievementsCurrentName: "", achievementsFetched: fetched });
   drainPendingAchievements();
 }
 

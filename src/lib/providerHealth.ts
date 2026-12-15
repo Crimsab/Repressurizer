@@ -14,6 +14,7 @@ export type ProviderOutcome =
   | "private"
   | "unavailable"
   | "rate-limited"
+  | "auth"
   | "transient-error";
 
 export interface ProviderHealthRecord {
@@ -39,7 +40,9 @@ export type ProviderDataState =
 
 export function classifyProviderError(error: unknown): ProviderOutcome {
   const message = String(error).toLowerCase();
-  if (message.includes("429") || message.includes("rate limit")) return "rate-limited";
+  if (/\b429\b|rate[- ]limit|too many requests/.test(message)) return "rate-limited";
+  if (/steam web api/.test(message) && /\b(401|403)\b/.test(message)) return "auth";
+  if (/\b5\d\d\b|temporarily unavailable|timed? out|timeout/.test(message)) return "transient-error";
   if (message.includes("private") || message.includes("profile is not public")) return "private";
   if (
     message.includes("not found") ||
@@ -65,7 +68,7 @@ export function recordProviderObservation(
     lastAttemptAt: observedAt,
     lastSuccessAt: success ? observedAt : current?.lastSuccessAt ?? null,
     lastOutcome: outcome,
-    consecutiveFailures: success || missing ? 0 : (current?.consecutiveFailures ?? 0) + 1,
+    consecutiveFailures: !failure ? 0 : current?.lastOutcome === outcome ? current.consecutiveFailures + 1 : 1,
     successCount: (current?.successCount ?? 0) + (success ? 1 : 0),
     missingCount: (current?.missingCount ?? 0) + (missing ? 1 : 0),
     failureCount: (current?.failureCount ?? 0) + (failure ? 1 : 0),
@@ -82,7 +85,7 @@ export function providerDataState(
   if (record.lastOutcome === "private") return "private";
   if (record.lastOutcome === "unavailable") return "unavailable";
   if (record.lastOutcome === "rate-limited") return "rate-limited";
-  if (record.lastOutcome === "transient-error") return "error";
+  if (record.lastOutcome === "transient-error" || record.lastOutcome === "auth") return "error";
   return now - record.lastAttemptAt > Math.max(0, maxAgeMs) ? "stale" : "fresh";
 }
 

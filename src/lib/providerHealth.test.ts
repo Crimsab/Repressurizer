@@ -43,3 +43,19 @@ describe("provider health", () => {
     );
   });
 });
+
+describe("Steam Web API error classification", () => {
+  it.each([
+    ["Steam achievements request was rejected by the Steam Web API (HTTP 403 Forbidden).", "auth"],
+    ["Steam achievements request was rejected by the Steam Web API (HTTP 401 Unauthorized).", "auth"],
+    ["HTTP 503 from the Steam Web API. Steam may be temporarily unavailable", "transient-error"],
+    ["No achievements for this game", "unavailable"],
+    ["Steam profile is private", "private"],
+    ["HTTP 429 Too Many Requests", "rate-limited"],
+  ])("classifies %s", (error, outcome) => expect(classifyProviderError(error)).toBe(outcome));
+
+  it("does not inflate a new network outage with unrelated failures", () => {
+    const blocked = recordProviderObservation(undefined, "steam-achievements", "private", 500);
+    expect(recordProviderObservation(blocked,"steam-achievements","transient-error",700).consecutiveFailures).toBe(1);
+  });
+});
