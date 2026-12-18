@@ -489,20 +489,16 @@ async fn send_family_request(
         .map_err(|error| request_error(&format!("Failed to read {context} response"), error))?;
 
     if !status.is_success() {
-        return Err(format!(
-            "{} API returned status {}. {}",
-            context,
-            status,
-            auth.help_text()
-        ));
+        let mut message = format!("{context} API returned status {status}.");
+        if matches!(status.as_u16(), 401 | 403) {
+            message.push(' ');
+            message.push_str(auth.help_text());
+        }
+        return Err(message);
     }
 
     if text.trim_start().starts_with('<') {
-        return Err(format!(
-            "{} API returned HTML instead of JSON. {}",
-            context,
-            auth.help_text()
-        ));
+        return Err(format!("{context} API returned HTML instead of JSON."));
     }
 
     Ok(text)

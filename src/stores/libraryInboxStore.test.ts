@@ -20,6 +20,35 @@ describe("libraryInboxStore", () => {
     expect(useLibraryInboxStore.getState().events.every((item) => item.status === "unread")).toBe(true);
   });
 
+  it("shrinks saved metadata cards, preserves their status and retires resolved cards and their undo history", () => {
+    const store = useLibraryInboxStore.getState();
+    const game = { appid: 1, name: "One", playtime_forever: 0, img_icon_url: null, rtime_last_played: 0 };
+    const input = {
+      games: { 1: game, 2: { ...game, appid: 2 } }, steamLibraryAppIds: [1, 2], installedAppIds: null,
+      familyAppIds: [], familyObservedAt: null, collections: [], details: {}, detailsMaxAgeDays: 30,
+      hltbData: {}, hltbTimeMode: "main_story" as const, statuses: {}, diaryEntries: {},
+    };
+    store.observe(input);
+    const metadata = () => useLibraryInboxStore.getState().events.find(item => item.kind === "metadata-missing");
+    const id = metadata()!.id;
+    store.transition([id, "one"], "reviewed");
+    const snapshot = useLibraryInboxStore.getState().snapshot;
+    store.reconcileMetadata({ ...input, ignoredDetailFails: { 2: 3 } });
+    expect(metadata()).toMatchObject({ appIds: [1], count: 1, status: "reviewed" });
+    expect(useLibraryInboxStore.getState().snapshot).toBe(snapshot);
+    const unchanged = useLibraryInboxStore.getState().events;
+    store.reconcileMetadata(input);
+    expect(useLibraryInboxStore.getState().events).toBe(unchanged);
+    store.reconcileMetadata({ ...input, ignoredDetailFails: { 1: 3, 2: 3 } });
+    expect(metadata()).toBeUndefined();
+    expect(useLibraryInboxStore.getState().history[0].eventIds).toEqual(["one"]);
+    store.observe(input);
+    expect(metadata()?.status).toBe("unread");
+    store.observe({ ...input, ignoredDetailFails: { 1: 3, 2: 3 } });
+    expect(metadata()).toBeUndefined();
+    expect(useLibraryInboxStore.getState().events.some(row => row.id === "two")).toBe(true);
+  });
+
   it("deduplicates observations using stable event identifiers", () => {
     const input = {
       games: { 1: { appid: 1, name: "One", playtime_forever: 0, img_icon_url: null, rtime_last_played: 0 } },

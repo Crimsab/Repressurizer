@@ -4,7 +4,8 @@ import {
   buildMetadataRefreshPlan,
   DEFAULT_METADATA_REFRESH_OPTIONS,
 } from "./metadataRefresh";
-import { DETAILS_CACHE_SCHEMA_VERSION, MS_PER_DAY } from "./detailsCache";
+import { detectLibraryInboxEvents, metadataTargets } from "./libraryInbox";
+import { DETAILS_CACHE_SCHEMA_VERSION, MS_PER_DAY, planDetailRefresh } from "./detailsCache";
 import type {
   AchievementSummary,
   GameDetails,
@@ -119,6 +120,7 @@ describe("metadata refresh planning", () => {
     });
 
     expect(plan.detailIds).toEqual([2]);
+    expect(plan.ignoredDetailCount).toBe(1);
     expect(plan.ratingItems.map((item) => item.appId)).toEqual([2, 3]);
     expect(plan.hltbItems.map((item) => item.appId)).toEqual([3]);
     expect(plan.achievementItems.map((item) => item.appId)).toEqual([2, 3]);
@@ -151,5 +153,62 @@ describe("metadata refresh planning", () => {
     });
 
     expect(plan.detailIds).toEqual([1]);
+  });
+});
+
+describe("Steam details eligibility across views (#130, #131)", () => {
+  const now = 100 * MS_PER_DAY;
+  const games = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [i + 1, game(i + 1)]));
+  const cached = {
+    1: details(1, now - 30 * MS_PER_DAY),
+    2: details(2, now - 30 * MS_PER_DAY - 1),
+    3: details(3, now, { cache_schema: 1 }),
+    4: details(4, 0),
+    5: details(5, now - 40 * MS_PER_DAY),
+    8: details(8, now, { price_currency: "USD" }),
+    9: details(9, now - 40 * MS_PER_DAY, { price_currency: "USD" }),
+  };
+  const ids = Object.keys(games).map(Number);
+  const input = {
+    observedAt: now, games, details: cached, detailsMaxAgeDays: 30,
+    ignoredDetailFails: { 5: 3, 6: 3, 7: 2 },
+    steamLibraryAppIds: ids, installedAppIds: null, familyAppIds: [], familyObservedAt: null,
+    collections: [], hltbData: {}, hltbTimeMode: "main_story" as const, statuses: {}, diaryEntries: {},
+  };
+  const observe = (days: number) => detectLibraryInboxEvents(null, { ...input, detailsMaxAgeDays: days })
+    .events.filter(event => event.category === "metadata");
+
+  it("counts actionable stale details once, separating missing, ignored and price-only games", () => {
+    expect(observe(30)).toMatchObject([
+      { kind: "metadata-missing", appIds: [7], count: 1 },
+      { kind: "metadata-stale", appIds: [2, 3, 4, 9], count: 4 },
+    ]);
+    expect(planDetailRefresh(ids, cached, { ...input, currency: "EUR" }, now)).toEqual({
+      detailIds: [2, 3, 4, 7, 8, 9], priceOnlyIds: [8], staleCount: 4, ignoredCount: 2,
+    });
+    expect(planDetailRefresh(ids, cached, { ...input, currency: "EUR", forceDetails: true }, now))
+      .toMatchObject({ detailIds: [1, 2, 3, 4, 7, 8, 9], priceOnlyIds: [] });
+  });
+
+  it("excludes non-Steam shortcuts even from forced Store requests", () => {
+    const shortcut = 0x80000001;
+    expect(planDetailRefresh([shortcut], {}, { ...input, forceDetails: true }).detailIds).toEqual([]);
+    const { events } = detectLibraryInboxEvents(null, { ...input, games: { [shortcut]: game(shortcut) } });
+    expect(events.some(row => row.category === "metadata")).toBe(false);
+  });
+
+  it("disables age checks at zero without treating old schemas as current", () => {
+    expect(observe(0)).toMatchObject([
+      { kind: "metadata-missing", appIds: [7] },
+      { kind: "metadata-stale", appIds: [3] },
+    ]);
+  });
+
+  it("rechecks saved IDs without fetching duplicates, removed games, other conditions or unrelated IDs", () => {
+    const [missing, stale] = observe(30);
+    const saved = [1, 2, 2, 5, 6, 7, 10];
+    expect(metadataTargets({ ...stale, appIds: saved }, input, now)).toEqual([2]);
+    expect(metadataTargets({ ...missing, appIds: saved }, input, now)).toEqual([7]);
+    expect(metadataTargets(stale, { ...input, details: {} }, now)).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 import { loadAppData, saveAppData } from "./tauri";
 
 const STORAGE_KEY = "steam_family_token.json";
+export const STEAM_FAMILY_ACCOUNT_URL = "https://store.steampowered.com/account/familymanagement";
 export const STEAM_FAMILY_TOKEN_REFRESH_REMINDER_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface SteamFamilyTokenCache {
@@ -9,28 +10,31 @@ export interface SteamFamilyTokenCache {
   lastValidatedAt: number | null;
 }
 
-function normalizeToken(value: string): string {
-  return value.trim().replace(/^"|"$/g, "").trim();
+function normalizeToken(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const token = value.trim();
+  // Accept a bare token, never a URL, cookie, HTML page or arbitrary JSON.
+  return /^[A-Za-z0-9._~-]+$/.test(token) ? token : "";
 }
 
-export function extractStoreWebApiToken(input: string): string {
+export function extractStoreWebApiToken(input: string, account?: string): string {
   const trimmed = input.trim();
   if (!trimmed) return "";
 
   try {
     const parsed = JSON.parse(trimmed);
-    const token =
-      parsed?.data?.webapi_token ??
-      parsed?.webapi_token ??
-      parsed?.token ??
-      "";
-    if (typeof token === "string") return normalizeToken(token);
-  } catch {}
+    if (typeof parsed === "string") return normalizeToken(parsed);
+    const steamId = parsed?.data?.steamid ?? parsed?.steamid;
+    if (parsed?.logged_in === false || (account && steamId != null && steamId !== account)) return "";
+    return normalizeToken(parsed?.data?.webapi_token ?? parsed?.webapi_token);
+  } catch {
+    const fragment = trimmed.match(/^"webapi_token"\s*:\s*"([^"]+)"[,]?$/);
+    return normalizeToken(fragment?.[1] ?? trimmed);
+  }
+}
 
-  const match = trimmed.match(/"webapi_token"\s*:\s*"([^"]+)"/);
-  if (match?.[1]) return normalizeToken(match[1]);
-
-  return normalizeToken(trimmed);
+export function familyAuthFailureStatus(error: unknown): string | undefined {
+  return String(error).match(/\bstatus (401|403)\b/i)?.[1];
 }
 
 export function isSteamFamilyTokenRefreshRecommended(

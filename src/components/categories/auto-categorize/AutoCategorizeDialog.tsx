@@ -21,6 +21,7 @@ import { useStatusStore, type GameStatus } from "../../../stores/statusStore";
 import { useToastStore } from "../../../stores/toastStore";
 import { useReviewStore } from "../../../stores/reviewStore";
 import { useHltbIgnoredStore } from "../../../stores/hltbIgnoredStore";
+import { isSteamDetailId } from "../../../lib/detailsCache";
 import { useFailedGamesStore } from "../../../stores/failedGamesStore";
 import { useLibraryInboxStore } from "../../../stores/libraryInboxStore";
 import { makeDiaryActionSnapshot, useDiaryActionHistoryStore } from "../../../stores/diaryActionHistoryStore";
@@ -125,6 +126,9 @@ import {
   type AutoCategorizeStep as Step,
   type CategorizerType,
 } from "./autoCategorizeModel";
+import { categorizeByDisk, diskConfigError, type DiskConfig } from "../../../lib/diskCategorizer";
+import type { StorageInventory } from "../../../lib/types";
+import { scanDisks, useDiskScan } from "./DiskConfigForm";
 import { ChooseStep, categorizerLabel } from "./AutoCategorizeChooseStep";
 import {
   DoneStep,
@@ -155,7 +159,7 @@ interface DiaryAutoCatColumn {
 
 function detailIdsEligibleForFetch(ids: number[]): number[] {
   const { isIgnored } = useFailedGamesStore.getState();
-  return ids.filter((id) => !isIgnored(id));
+  return ids.filter((id) => isSteamDetailId(id) && !isIgnored(id));
 }
 
 export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }: AutoCategorizeDialogProps) {
@@ -215,6 +219,8 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     return persist.lastStep;
   });
   const [type, setType] = useState<CategorizerType>(initialTarget === "diary" ? "custom" : persist.lastType);
+  const [diskConfig, setDiskConfig] = useState(persist.diskConfig);
+  const diskScan = useDiskScan(type === "disk" && step === "configure");
   const [hoursConfig, setHoursConfig] = useState<HoursConfig>(persist.hoursConfig);
   const [genreConfig, setGenreConfig] = useState<GenreConfig>(persist.genreConfig);
   const [tagsConfig, setTagsConfig] = useState<TagsConfig>(persist.tagsConfig);
@@ -409,6 +415,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   };
 
   const currentConfig = useCallback((): AutoCategorizePresetConfig => {
+    if (type === "disk") return diskConfig;
     if (type === "hours") return hoursConfig;
     if (type === "genre") return genreConfig;
     if (type === "tags") return tagsConfig;
@@ -422,7 +429,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     if (type === "hltb") return hltbConfig;
     if (type === "custom") return customConfig;
     return {};
-  }, [type, hoursConfig, genreConfig, tagsConfig, yearConfig, devPubConfig, flagsConfig, languageConfig, platformConfig, nameConfig, ratingConfig, hltbConfig, customConfig]);
+  }, [type, diskConfig, hoursConfig, genreConfig, tagsConfig, yearConfig, devPubConfig, flagsConfig, languageConfig, platformConfig, nameConfig, ratingConfig, hltbConfig, customConfig]);
 
   useEffect(() => {
     if (step === "preview" && result && previewRules.length === 0) {
@@ -432,6 +439,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
   const applyPresetConfig = (preset: AutoCategorizePreset) => {
     const config = preset.config as Record<string, unknown>;
+    if (preset.type === "disk") setDiskConfig(preset.config as DiskConfig);
     if (preset.type === "hours") setHoursConfig(config as unknown as HoursConfig);
     if (preset.type === "genre") setGenreConfig(config as unknown as GenreConfig);
     if (preset.type === "tags") setTagsConfig(config as unknown as TagsConfig);
@@ -706,6 +714,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   const handleConfigure = async () => {
     if (guardIncompleteCustomConditions()) return;
     persist.set({
+      diskConfig,
       hoursConfig,
       genreConfig,
       tagsConfig,
@@ -836,7 +845,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   const runCategorizerConfig = useCallback(async (
     runType: CategorizerType,
     config: AutoCategorizePresetConfig,
-    options: { cachedOnly?: boolean; uncategorizedOnly?: boolean } = {}
+    options: { cachedOnly?: boolean; uncategorizedOnly?: boolean; inventory?: StorageInventory } = {}
   ): Promise<CategorizeResult> => {
     const categorizedIds = options.uncategorizedOnly
       ? new Set(collections.flatMap((c) => c.added))
@@ -846,6 +855,14 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
           Object.entries(games).filter(([id]) => !categorizedIds.has(Number(id)))
         )
       : games;
+    if (runType === "disk") {
+      const inventory = options.inventory ?? diskScan.inventory;
+      if (!inventory) throw new Error(t("auto.disk.unavailable"));
+      const cfg = config as DiskConfig;
+      const error = diskConfigError(cfg, inventory);
+      if (error) throw new Error(t(error));
+      return categorizeByDisk(cfg, inventory, scopedGames, collections);
+    }
     const allGames = Object.values(scopedGames);
     const ratingsForRun = useSteamRatingsStore.getState().ratings;
     const gamesForRun = options.cachedOnly && categorizerNeedsRatings(runType, config)
@@ -969,7 +986,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     }
 
     return withProcessedAppIds(await runScoreCategorizer(allDetails, true), allDetails.map((detail) => detail.app_id));
-  }, [collections, details, detailsCacheMaxAgeDays, diaryEntries, diaryJournal, diaryPages, gameStatuses, games, hltbData, ignoredHltbFails, hltbTimeMode, userReviews]);
+  }, [diskScan.inventory, t, collections, details, detailsCacheMaxAgeDays, diaryEntries, diaryJournal, diaryPages, gameStatuses, games, hltbData, ignoredHltbFails, hltbTimeMode, userReviews]);
 
   const runCategorizer = useCallback(async (
     options: { cachedOnly?: boolean; skippedDetails?: number } = {}
@@ -1033,9 +1050,10 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     setRunError("");
     try {
       const presetResults: CategorizeResult[] = [];
+      const inventory = presets.some(p => p.type === "disk") ? await scanDisks() : undefined;
 
       for (const preset of presets) {
-        const rawPresetResult = await runCategorizerConfig(preset.type, preset.config, options);
+        const rawPresetResult = await runCategorizerConfig(preset.type, preset.config, { ...options, inventory });
         const categorizedResult = options.cachedOnly || options.uncategorizedOnly
           ? rawPresetResult
           : withExpectedAutoCategories(rawPresetResult, preset.type, preset.config);
@@ -1332,6 +1350,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
           {step === "configure" && (
             <ConfigureStep
               type={type}
+              diskConfig={diskConfig} setDiskConfig={setDiskConfig} diskScan={diskScan}
               hoursConfig={hoursConfig} setHoursConfig={setHoursConfig}
               genreConfig={genreConfig} setGenreConfig={setGenreConfig}
               tagsConfig={tagsConfig} setTagsConfig={setTagsConfig}

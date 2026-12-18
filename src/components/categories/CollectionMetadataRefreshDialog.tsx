@@ -203,11 +203,18 @@ export function CollectionMetadataRefreshDialog({
             checked={options.includeDetails}
             onCheckedChange={(includeDetails) => updateOptions({ includeDetails })}
             title={t("metadataRefresh.details")}
-            description={t("metadataRefresh.details.desc", { days: detailsMaxAgeDays ?? 30 })}
+            description={detailsMaxAgeDays === 0
+              ? t("metadataRefresh.details.noExpiry")
+              : t("metadataRefresh.details.desc", { days: detailsMaxAgeDays ?? 30 })}
             count={plan.detailIds.length}
             disabled={detailsRunning}
             busy={detailsRunning}
           >
+            {plan.ignoredDetailCount > 0 && (
+              <p className="mb-1 text-xs text-repressurizer-text-muted">
+                {t("auto.cache.ignored", { count: plan.ignoredDetailCount })}
+              </p>
+            )}
             <SubOption
               checked={options.forceDetails}
               onChange={(forceDetails) => updateOptions({ forceDetails })}

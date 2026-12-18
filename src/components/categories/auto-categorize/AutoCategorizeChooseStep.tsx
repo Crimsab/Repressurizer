@@ -3,6 +3,7 @@ import {
   Buildings,
   Calendar,
   Clock,
+  HardDrives,
   CopySimple,
   Desktop,
   Flag,
@@ -22,7 +23,6 @@ import {
   ArrowUp,
 } from "@phosphor-icons/react";
 import {
-  detailsCacheNeedsRefresh,
   isDetailsCacheCurrent,
   useGameStore,
 } from "../../../stores/gameStore";
@@ -31,9 +31,9 @@ import { useCategoryStore } from "../../../stores/categoryStore";
 import { useSteamRatingsStore } from "../../../stores/steamRatingsStore";
 import { useBackgroundFetchStore } from "../../../stores/backgroundFetchStore";
 import { useHltbStore } from "../../../stores/hltbStore";
-import { MAX_FAIL_RUNS, useFailedGamesStore } from "../../../stores/failedGamesStore";
+import { useFailedGamesStore } from "../../../stores/failedGamesStore";
 import { HLTB_MAX_FAILS, useHltbIgnoredStore } from "../../../stores/hltbIgnoredStore";
-import { detailsPriceNeedsCurrencyRefresh } from "../../../lib/prices";
+import { isSteamDetailId, planDetailRefresh } from "../../../lib/detailsCache";
 import { storeReleaseDateNeedsRefresh } from "../../../lib/releaseDates";
 import { steamRatingIdsNeedingFetch } from "../../../lib/steamRatings";
 import type { AutoCategorizePreset } from "../../../stores/autoCategorizeStore";
@@ -59,6 +59,7 @@ const CATEGORIZERS: {
   { value: "tags", labelKey: "auto.byTags", descriptionKey: "auto.byTags.desc", icon: Playlist },
   { value: "flags", labelKey: "auto.byFlags", descriptionKey: "auto.byFlags.desc", icon: Flag },
   { value: "hltb", labelKey: "auto.byHltb", descriptionKey: "auto.byHltb.desc", icon: Timer },
+  { value: "disk", labelKey: "auto.byDisk", descriptionKey: "auto.byDisk.desc", icon: HardDrives },
   { value: "hours", labelKey: "auto.byPlaytime", descriptionKey: "auto.byPlaytime.desc", icon: Clock },
   { value: "platform", labelKey: "auto.byPlatform", descriptionKey: "auto.byPlatform.desc", icon: Desktop },
   { value: "devpub", labelKey: "auto.byDevPub", descriptionKey: "auto.byDevPub.desc", icon: Buildings },
@@ -122,15 +123,7 @@ export function ChooseStep({
   const storeCountryCode = useSettingsStore((s) => s.storeCountryCode);
   const [cacheNotice, setCacheNotice] = useState("");
   const gameIds = useMemo(() => Object.keys(games).map(Number), [games]);
-  const ignoredDetailsSet = useMemo(
-    () =>
-      new Set(
-        Object.entries(ignoredDetailFails)
-          .filter(([, count]) => count >= MAX_FAIL_RUNS)
-          .map(([id]) => Number(id))
-      ),
-    [ignoredDetailFails]
-  );
+  const detailGameIds = useMemo(() => gameIds.filter(isSteamDetailId), [gameIds]);
   const ignoredHltbSet = useMemo(
     () =>
       new Set(
@@ -140,18 +133,14 @@ export function ChooseStep({
       ),
     [ignoredHltbFails]
   );
-  const detailIdsNeedingRefresh = useMemo(
-    () => gameIds.filter((id) => detailsCacheNeedsRefresh(details[id], detailsCacheMaxAgeDays) || detailsPriceNeedsCurrencyRefresh(details[id], currency, storeCountryCode)),
-    [currency, storeCountryCode, details, detailsCacheMaxAgeDays, gameIds]
+  const { detailIds: fetchableDetailIds, staleCount: staleDetailCount, priceOnlyIds, ignoredCount: ignoredDetailCount } = useMemo(
+    () => planDetailRefresh(detailGameIds, details, {
+      currency, storeCountryCode, detailsMaxAgeDays: detailsCacheMaxAgeDays, ignoredDetailFails,
+    }),
+    [currency, storeCountryCode, details, detailsCacheMaxAgeDays, detailGameIds, ignoredDetailFails],
   );
-  const fetchableDetailIds = useMemo(
-    () => detailIdsNeedingRefresh.filter((id) => !ignoredDetailsSet.has(id)),
-    [detailIdsNeedingRefresh, ignoredDetailsSet]
-  );
-  const staleDetailCount = gameIds.filter((id) => !!details[id] && detailsCacheNeedsRefresh(details[id], detailsCacheMaxAgeDays)).length;
-  const wrongCurrencyDetailCount = gameIds.filter((id) => detailsPriceNeedsCurrencyRefresh(details[id], currency, storeCountryCode)).length;
-  const ignoredDetailCount = detailIdsNeedingRefresh.length - fetchableDetailIds.length;
-  const cachedCount = gameCount - detailIdsNeedingRefresh.length;
+  const pendingDetailCount = fetchableDetailIds.length + ignoredDetailCount;
+  const cachedCount = detailGameIds.length - pendingDetailCount;
   const missingHltbIds = useMemo(
     () => gameIds.filter((id) => !hltbData[id]),
     [gameIds, hltbData]
@@ -200,7 +189,7 @@ export function ChooseStep({
       startDetailsFetch(fetchableDetailIds);
       return;
     }
-    if (detailIdsNeedingRefresh.length > 0) {
+    if (pendingDetailCount > 0) {
       setCacheNotice(t("auto.cache.onlyIgnored"));
       return;
     }
@@ -246,15 +235,15 @@ export function ChooseStep({
         <CacheStatusCard
           label={t("auto.cache.details")}
           cached={cachedCount}
-          total={gameCount}
+          total={detailGameIds.length}
           running={detailsRunning}
           progress={detailsFetched}
           progressTotal={detailsTotal}
-          missing={detailIdsNeedingRefresh.length}
+          missing={pendingDetailCount}
           fetchable={fetchableDetailIds.length}
           notes={[
             staleDetailCount > 0 ? t("auto.cache.detailsStale", { count: staleDetailCount }) : "",
-            wrongCurrencyDetailCount > 0 ? t("auto.cache.wrongCurrency", { count: wrongCurrencyDetailCount }) : "",
+            priceOnlyIds.length > 0 ? t("auto.cache.wrongCurrency", { count: priceOnlyIds.length }) : "",
             ignoredDetailCount > 0 ? t("auto.cache.ignored", { count: ignoredDetailCount }) : "",
           ].filter(Boolean)}
           onFetch={handleFetchDetails}

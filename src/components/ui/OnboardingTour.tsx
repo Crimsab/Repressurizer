@@ -8,6 +8,8 @@ import { familyAppsToOwnedGames } from "../../lib/familyLibrary";
 import { fetchFamilyLibrary, type FamilyLibraryResult } from "../../lib/tauri";
 import {
   extractStoreWebApiToken,
+  familyAuthFailureStatus,
+  STEAM_FAMILY_ACCOUNT_URL,
   loadSteamFamilyToken,
   saveSteamFamilyToken,
 } from "../../lib/steamFamilyToken";
@@ -24,6 +26,7 @@ import {
   Warning,
   Key,
 } from "@phosphor-icons/react";
+import { SteamFamilyDownload } from "../settings/steam-family/SteamFamilyDownload";
 import { DialogOverlay } from "./DialogOverlay";
 
 interface OnboardingTourProps {
@@ -56,14 +59,32 @@ export function OnboardingTour({ onComplete }: OnboardingTourProps) {
   const isLast = step === STEPS.length - 1;
   const isFamilyStep = current.id === "family";
 
+  const applyFamilyResult = (result: FamilyLibraryResult) => {
+    setFamilyResult(result);
+    useFamilyStore.getState().setResult(result);
+    mergeGames(familyAppsToOwnedGames(result.apps));
+    setFamilyStatus("ready");
+    setFamilyMessage(
+      result.shared_apps > 0
+        ? t(
+            result.shared_apps === 1
+              ? "onboarding.family.readyWithSharedOne"
+              : "onboarding.family.readyWithShared",
+            { count: result.shared_apps },
+          )
+        : t("onboarding.family.readyEmpty")
+    );
+  };
+
   const runFamilyProbe = async (fromAuto = false) => {
     setFamilyStatus("checking");
     setFamilyMessage(fromAuto ? t("onboarding.family.checkingSaved") : t("onboarding.family.checking"));
     setFamilyResult(null);
 
+    let accessToken = "";
     try {
-      const saved = await loadSteamFamilyToken();
-      const accessToken = extractStoreWebApiToken(familyToken || saved?.accessToken || "");
+      const saved = fromAuto ? await loadSteamFamilyToken() : null;
+      accessToken = extractStoreWebApiToken(familyToken || saved?.accessToken || "", settings.steamId64);
       if (accessToken && accessToken !== familyToken) {
         setFamilyToken(accessToken);
       }
@@ -74,10 +95,6 @@ export function OnboardingTour({ onComplete }: OnboardingTourProps) {
         return;
       }
 
-      if (accessToken) {
-        await saveSteamFamilyToken(accessToken, false);
-      }
-
       const result = await fetchFamilyLibrary(
         settings.apiKey,
         accessToken || undefined,
@@ -85,24 +102,11 @@ export function OnboardingTour({ onComplete }: OnboardingTourProps) {
         settings.includeSteamFamilyNonGames ?? false
       );
 
-      setFamilyResult(result);
-      useFamilyStore.getState().setResult(result);
-      mergeGames(familyAppsToOwnedGames(result.apps));
       if (accessToken && result.auth_used === "access_token") {
         await saveSteamFamilyToken(accessToken, true);
       }
 
-      setFamilyStatus("ready");
-      setFamilyMessage(
-        result.shared_apps > 0
-          ? t(
-              result.shared_apps === 1
-                ? "onboarding.family.readyWithSharedOne"
-                : "onboarding.family.readyWithShared",
-              { count: result.shared_apps },
-            )
-          : t("onboarding.family.readyEmpty")
-      );
+      applyFamilyResult(result);
     } catch (error) {
       const text = String(error);
       if (text.toLowerCase().includes("not a member")) {
@@ -111,9 +115,10 @@ export function OnboardingTour({ onComplete }: OnboardingTourProps) {
         return;
       }
 
-      if (!extractStoreWebApiToken(familyToken)) {
+      const status = familyAuthFailureStatus(error);
+      if (status) {
         setFamilyStatus("needs-token");
-        setFamilyMessage(t("onboarding.family.apiRejected"));
+        setFamilyMessage(t(accessToken ? "settings.family.expiredHint" : "onboarding.family.apiRejected", { status }));
         return;
       }
 
@@ -130,17 +135,23 @@ export function OnboardingTour({ onComplete }: OnboardingTourProps) {
 
   const handleFamilyTokenPaste = (event: ClipboardEvent<HTMLInputElement>) => {
     const pasted = event.clipboardData.getData("text");
-    const token = extractStoreWebApiToken(pasted);
-    if (token && token !== pasted.trim()) {
-      event.preventDefault();
-      setFamilyToken(token);
-      setFamilyStatus("idle");
-      setFamilyMessage(t("settings.family.tokenExtracted"));
+    const token = extractStoreWebApiToken(pasted, settings.steamId64);
+    event.preventDefault();
+    if (!token) {
+      setFamilyMessage(t("settings.family.tokenRequired"));
+      return;
     }
+    setFamilyToken(token);
+    setFamilyStatus("idle");
+    setFamilyMessage(token !== pasted.trim() ? t("settings.family.tokenExtracted") : "");
   };
 
   const handleOpenTokenPage = async () => {
-    await open("https://store.steampowered.com/pointssummary/ajaxgetasyncconfig");
+    try {
+      await open(STEAM_FAMILY_ACCOUNT_URL);
+    } catch (error) {
+      setFamilyMessage(t("settings.family.tokenPageFailed", { error: String(error) }));
+    }
   };
 
   return (
@@ -149,7 +160,7 @@ export function OnboardingTour({ onComplete }: OnboardingTourProps) {
       onClose={onComplete}
       className="fixed inset-0 z-[300] flex items-center justify-center bg-black/70 backdrop-blur-sm"
     >
-      <div className="w-full max-w-md animate-fade-in rounded-2xl border border-repressurizer-border bg-repressurizer-surface p-8 shadow-[0_24px_64px_rgba(0,0,0,0.6)]">
+      <div className="max-h-[95vh] w-full max-w-md overflow-y-auto animate-fade-in rounded-2xl border border-repressurizer-border bg-repressurizer-surface p-8 shadow-[0_24px_64px_rgba(0,0,0,0.6)]">
         {/* Progress dots */}
         <div className="mb-6 flex items-center justify-center gap-2">
           {STEPS.map((_, i) => (
@@ -209,10 +220,30 @@ export function OnboardingTour({ onComplete }: OnboardingTourProps) {
 
             {familyStatus !== "ready" && familyStatus !== "not-member" && (
               <div className="mt-3 space-y-2">
+                <p className="text-xs leading-relaxed text-repressurizer-text-muted">
+                  {t("settings.family.tokenHelp")}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={handleOpenTokenPage}
+                    className="btn-press inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-repressurizer-border px-3 py-1.5 text-xs text-repressurizer-text-muted transition-colors hover:bg-repressurizer-surface-hover hover:text-repressurizer-text"
+                  >
+                    <Globe size={13} />
+                    {t("settings.family.openTokenPage")}
+                  </button>
+                  <SteamFamilyDownload
+                    checking={familyStatus === "checking"}
+                    onImport={applyFamilyResult}
+                    setMessage={setFamilyMessage}
+                  />
+                </div>
                 <div className="relative">
                   <Key size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-repressurizer-text-faint" />
                   <input
                     type="password"
+                    aria-label={t("settings.family.manualFallback")}
+                    autoComplete="off"
+                    disabled={familyStatus === "checking"}
                     value={familyToken}
                     onChange={(e) => setFamilyToken(e.target.value)}
                     onPaste={handleFamilyTokenPaste}
@@ -222,15 +253,8 @@ export function OnboardingTour({ onComplete }: OnboardingTourProps) {
                 </div>
                 <div className="flex gap-2">
                   <button
-                    onClick={handleOpenTokenPage}
-                    className="btn-press inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-repressurizer-border px-3 py-1.5 text-xs text-repressurizer-text-muted transition-colors hover:bg-repressurizer-surface-hover hover:text-repressurizer-text"
-                  >
-                    <Globe size={13} />
-                    {t("settings.family.openTokenPage")}
-                  </button>
-                  <button
                     onClick={() => runFamilyProbe(false)}
-                    disabled={familyStatus === "checking" || (!settings.apiKey && !extractStoreWebApiToken(familyToken))}
+                    disabled={familyStatus === "checking" || (!extractStoreWebApiToken(familyToken, settings.steamId64) && (!settings.apiKey || Boolean(familyToken)))}
                     className="btn-press flex-1 rounded-lg bg-sky-400 px-3 py-1.5 text-xs font-semibold text-sky-950 transition-colors hover:bg-sky-300 disabled:opacity-40"
                   >
                     {t("onboarding.family.retryProbe")}

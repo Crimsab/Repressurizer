@@ -3,35 +3,52 @@
 Repressurizer can try to load Steam Family shared games from Valve's
 `IFamilyGroupsService` endpoints.
 
-## Two Different Tokens
+## Import shared games without a token
 
-### Steam Web API Key
+Steam's points summary page no longer returns the old `webapi_token` JSON.
+If **Probe** reports 401 or 403, or you do not have a token, use the library
+download in **Settings > Steam > Steam Family** or during onboarding.
 
-This is the normal key you enter during first setup. Repressurizer saves it and
-uses it automatically.
+1. Select **Open Steam Families**. On the [Steam Store](https://store.steampowered.com/account/familymanagement),
+   sign in with the account selected in Repressurizer and check your family membership.
+2. Return to Repressurizer and select **Download library**. Your default browser
+   opens Steam's [shared library download](https://store.steampowered.com/um/FamilyGroups/GetSharedLibraryApps/?input_protobuf_encoded=CQAAAAAAAAAAEAEYATgB).
+   Save the file as downloaded. It may have no filename extension.
+3. Select **Import file** and choose that download. Repressurizer checks the
+   account ID before updating the local library. Repeat the download and import
+   when your family library changes.
 
-You do not need to paste this key again in Settings > Steam Family.
+The download contains binary game and ownership data. Keep it private.
+Repressurizer reads it locally and does not need your login details. The file
+does not include the separate family playtime summary. Importing it does not
+replace a saved token. You can remove a stale token with **Clear token**.
 
-### Steam Store `webapi_token`
+An empty file can mean your default browser is signed out. Sign in to the
+Steam Store in that browser and download the file again. If Steam still
+returns an empty file, a web page or a different account's library, the
+import leaves your cached library untouched. This browser endpoint is
+undocumented and Steam may change it.
 
-This is a temporary token from your logged-in Steam Store browser session. It is
-not the same thing as your Steam Web API key.
+## Probe with an API key or Store token
 
-Steam Family endpoints can reject a normal Steam Web API key. When that happens,
-Repressurizer can use the Store `webapi_token` as an `access_token`.
+Leave the token field empty to try the Steam Web API key saved during setup.
+Steam can reject this key for Family data. A token in the field takes precedence.
 
-Repressurizer saves only this token in its local app data after you import, save,
-or probe it, then reuses it automatically. It does not import or persist browser
-cookies, a Steam password, or the rest of the Store response. If Steam expires
-or rejects the saved token, the Family probe will fail and you can import a
-fresh one or delete it immediately with `Clear token`.
+The masked field still accepts a raw Steam Store access token or older JSON
+containing `data.webapi_token` or `webapi_token`. Paste directly into the field
+and select **Probe**. Only the extracted token and timestamps are saved after
+a successful token probe. **Save token** stores it without testing it.
+A failed probe leaves the previously saved token and validation date intact.
 
-The file is named `steam_family_token.json` under the operating system's
+Steam Chat's `clientjstoken` response supplies a chat logon nonce. It is not
+a documented Family access token. Repressurizer rejects that JSON.
+
+The token file is named `steam_family_token.json` under the operating system's
 `Repressurizer` application-data folder (for example `%APPDATA%\Repressurizer`
 on Windows, `~/.local/share/Repressurizer` on a typical Linux installation, and
 `~/Library/Application Support/Repressurizer` on macOS).
 
-Treat it like a session secret: do not share it, paste it into chats, commit it,
+Keep this token private. Never share it, paste it into chats, commit it,
 or put it in screenshots.
 
 ## Why There Is No Steam Login Button
@@ -45,45 +62,9 @@ session databases.
 The supported helper keeps authentication on the official Steam website and
 makes the transfer explicit.
 
-## Browser Helper (Recommended)
-
-Use this only if the normal Steam Web API key fails in Steam Family.
-
-1. In Settings > Steam Family, click `Open token page`. This opens the
-   [official Steam token page](https://store.steampowered.com/pointssummary/ajaxgetasyncconfig).
-2. Sign in on the official Steam website if your browser asks you to.
-3. The page should show JSON containing:
-
-   ```json
-   {
-     "data": {
-       "webapi_token": "..."
-     }
-   }
-   ```
-
-4. Copy the entire JSON response.
-5. Return to Repressurizer and click `Import from clipboard`.
-6. Click `Probe`.
-
-Repressurizer reads clipboard text only when you click the import button. The
-clipboard helper accepts only JSON that explicitly contains `webapi_token`,
-extracts that one value, and discards the response text. It does not monitor the
-clipboard or request clipboard write, clear, image, cookie, or browser-profile
-permissions.
-
-## Manual Fallback
-
-If clipboard access is unavailable, paste either the token value or the full
-JSON response into the manual password field and click `Save token` or `Probe`.
-This preserves the original setup path on every supported desktop platform.
-
-If the page does not show JSON, or `webapi_token` is missing, make sure you are
-logged into the real Steam Store domain and refresh the page.
-
 ## What Repressurizer Does With It
 
-The Steam Family flow is:
+When you select **Probe**, Repressurizer makes these requests.
 
 1. Resolve your real `family_groupid` with
    `IFamilyGroupsService/GetFamilyGroupForUser`.
@@ -99,13 +80,15 @@ The Steam Family flow is:
    was unavailable.
 
 The app masks Steam IDs and family group IDs in console logs and never prints the
-token. A reminder appears when a token has not been validated for a while; this
-is a refresh hint, not a claim about Steam's exact expiry time.
+token. A reminder appears when a token has not been validated for a while.
+Steam determines the actual expiry time.
 
 ## Sources
 
 - [Steam Web API and OpenID documentation](https://steamcommunity.com/dev)
 - [Steam OAuth documentation](https://partner.steamgames.com/doc/webapi_overview/OAuth)
 - [Steam authentication documentation](https://partner.steamgames.com/doc/features/auth)
-- [Tauri clipboard plugin documentation](https://v2.tauri.app/plugin/clipboard/)
+- [Steam Family message definitions](https://github.com/SteamDatabase/Protobufs/blob/master/webui/service_familygroups.proto)
+- [SteamDB's browser implementation of the shared library request](https://github.com/SteamDatabase/BrowserExtension/blob/4e0e71a6318970108bd0a6260031cf3fad928290/scripts/store/family.js)
+- [Steam web client handling of the chat logon nonce](https://github.com/SteamTracking/SteamTracking/blob/2c67e52d882b5795aa2bd54b05a9cd7a99a1680f/steamcommunity.com/public/javascript/webui/chunk~8ef2f32a67.js#L1498-L1503)
 - [Steam Family endpoint reference](https://steamapi.xpaw.me/IFamilyGroupsService)

@@ -17,6 +17,29 @@ or refresh Steam details before a tag rule; cached-only mode uses only tags that
 are already present. Missing tags are treated as missing metadata, not as an
 empty tag set that proves a game has no tags.
 
+## Size on disk
+
+Choose **Steam collections** and **Size on disk**. Select **All Steam libraries**
+or a single library. AutoCat groups installed games into one collection per
+library. You can add a prefix to the collection names.
+
+To filter by size, set **Minimum MB** and **Under MB**. For example, enter
+`5000` and `10000` to include games that use at least 5,000 MB and less than
+10,000 MB. Set **Under MB** to `0` for no upper limit, or set both fields to
+`0` to include all sizes.
+
+The preview shows each matching game's size and the total in MB. AutoCat uses
+[Storage Planner](planning-and-maintenance.md#storage-planner) measurements,
+which include game files, Workshop content, shader cache, and Proton
+compatibility data. A size marked **≥** is a lower bound. If AutoCat can't
+tell whether a game matches the rule, it leaves that game's collections
+unchanged.
+
+![Size on disk with two Steam libraries and per-game totals](../assets/screenshots/size-on-disk.png)
+
+Save the rule as a preset and rerun it after moving games between libraries
+to update the collections.
+
 ## Safe workflow
 
 1. Prepare the metadata sources used by the rule.

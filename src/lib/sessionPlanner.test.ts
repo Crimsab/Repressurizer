@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SESSION_PLANNER_CONFIG, planSession } from "./sessionPlanner";
+import { DETAILS_CACHE_SCHEMA_VERSION, MS_PER_DAY } from "./detailsCache";
+import type { GameDetails } from "./types";
 import { DEFAULT_RANKING_WEIGHTS } from "./backlogRanking";
 
 const games = [
@@ -13,6 +15,13 @@ function input(config = DEFAULT_SESSION_PLANNER_CONFIG) {
 }
 
 describe("planSession", () => {
+  it("respects disabled age-based refresh for cached Steam details", () => {
+    const details = { 1: { cache_schema: DETAILS_CACHE_SCHEMA_VERSION, fetched_at: 1 } as GameDetails };
+    const scenario = { ...input(), games: [games[0]], details, now: 40 * MS_PER_DAY };
+    expect(planSession(scenario).best?.staleData).toBe(true);
+    expect(planSession({ ...scenario, detailsMaxAgeDays: 0 }).best?.staleData).toBe(false);
+  });
+
   it("uses hard requirements to exclude and preferences only to change score", () => {
     const required = planSession(input({ ...DEFAULT_SESSION_PLANNER_CONFIG, installed: "require" }));
     expect([required.best, required.shorter, required.different].filter(Boolean).map((item) => item!.game.appid)).not.toContain(2);

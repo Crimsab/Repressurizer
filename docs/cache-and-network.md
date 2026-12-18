@@ -28,6 +28,21 @@ Use it when:
 
 The button is hidden when the app believes the cache is already prepared.
 
+### Which Steam details need a refresh?
+
+AutoCat and **Prepare cache** check the whole library. **Refresh cached metadata**
+checks only the games in the selected categories, counting each game once.
+Steam details exclude local shortcuts.
+Clear **Refresh even when details are still current** to request only missing
+or outdated details and missing regional prices. If both details and prices
+need an update, one full Steam Store request covers both.
+
+**Refresh details after** defaults to 30 days. Set it to **0** to disable age
+checks. Missing details and incompatible cache records still need a download.
+After three confirmed unavailable responses, Repressurizer skips that game
+even during a forced refresh. These games appear in the ignored count. Choose
+**Settings → Ignored → Retry** to include a game in the next refresh.
+
 ## AutoCat And Cached-Only Mode
 
 AutoCat uses cached data whenever possible. Some AutoCat modes can fetch missing data before previewing categories.

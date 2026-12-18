@@ -1,11 +1,11 @@
-import { detailsCacheNeedsRefresh, isDetailsCacheCurrent, useGameStore } from "../stores/gameStore";
+import { isDetailsCacheCurrent, useGameStore } from "../stores/gameStore";
 import { useBackgroundFetchStore } from "../stores/backgroundFetchStore";
-import { MAX_FAIL_RUNS, useFailedGamesStore } from "../stores/failedGamesStore";
+import { useFailedGamesStore } from "../stores/failedGamesStore";
 import { HLTB_MAX_FAILS, useHltbIgnoredStore } from "../stores/hltbIgnoredStore";
 import { useHltbStore } from "../stores/hltbStore";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useSteamRatingsStore } from "../stores/steamRatingsStore";
-import { detailsPriceNeedsCurrencyRefresh } from "./prices";
+import { planDetailRefresh } from "./detailsCache";
 import { storeReleaseDateNeedsRefresh } from "./releaseDates";
 import { steamRatingIdsNeedingFetch } from "./steamRatings";
 import type { LibraryRefreshCacheMode } from "./types";
@@ -32,11 +32,9 @@ export function buildCachePreparationPlan(mode: LibraryRefreshCacheMode): CacheP
   const gameIds = Object.keys(games).map(Number);
   const gameItem = (appId: number) => ({ appId, name: games[appId]?.name ?? `#${appId}` });
 
-  const detailIds = gameIds.filter((id) => {
-    if ((failedDetails[id] ?? 0) >= MAX_FAIL_RUNS) return false;
-    const detail = details[id];
-    return detailsCacheNeedsRefresh(detail, settings.detailsCacheMaxAgeDays)
-      || detailsPriceNeedsCurrencyRefresh(detail, settings.currency, settings.storeCountryCode);
+  const { detailIds } = planDetailRefresh(gameIds, details, {
+    ignoredDetailFails: failedDetails, detailsMaxAgeDays: settings.detailsCacheMaxAgeDays,
+    currency: settings.currency, storeCountryCode: settings.storeCountryCode,
   });
 
   const hltbItems = gameIds

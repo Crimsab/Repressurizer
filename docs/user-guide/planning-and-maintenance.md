@@ -64,6 +64,17 @@ inconsistencies, external collection edits, and HLTB drift. Review, ignore,
 or snooze individual events. Preview bulk actions before applying them.
 Changes to Diary data can be undone.
 
+### Missing or outdated Steam details
+
+Choose **Refresh Steam details** on a notification to update only the games
+it covers. The card shows a sample of names and the total number of games.
+You can close the Inbox while the update runs. Once it finishes or you stop
+it, the card lists only games that still need details. It disappears when
+none remain. See [Steam details and ignored games](../cache-and-network.md#which-steam-details-need-a-refresh)
+for the age and retry settings.
+
+![Refresh the two games with outdated Steam details](../assets/screenshots/metadata-refresh.png)
+
 ### Steam achievement updates
 
 If **Steam achievements update failed** appears, your games and collections

@@ -12,20 +12,9 @@ import type { SteamCollection } from "./types";
 import { expectedSteamRatingCategoryNames } from "./steamRatings";
 import { hltbUnknownCategoryName } from "./hltbCategorizer";
 
-export type AutoCategorizeApplyType =
-  | "hours"
-  | "genre"
-  | "tags"
-  | "year"
-  | "score"
-  | "rating"
-  | "hltb"
-  | "devpub"
-  | "flags"
-  | "language"
-  | "platform"
-  | "name"
-  | "custom";
+import type { CategorizerType } from "../stores/autoCategorizeStore";
+
+export type AutoCategorizeApplyType = CategorizerType;
 
 interface AutoCategorizeApplyOptions {
   processedAppIds?: Iterable<number>;

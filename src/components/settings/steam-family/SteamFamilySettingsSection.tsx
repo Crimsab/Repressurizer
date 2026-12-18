@@ -1,5 +1,6 @@
 import { Globe, TrashSimple, UsersThree } from "@phosphor-icons/react";
 import { useT } from "../../../lib/i18n";
+import { SteamFamilyDownload } from "./SteamFamilyDownload";
 import type { SteamFamilySettingsController } from "./useSteamFamilySettings";
 
 interface SteamFamilySettingsSectionProps {
@@ -93,40 +94,47 @@ export function SteamFamilySettingsSection({
               {t("settings.family.tokenHelp")}
             </p>
           </div>
-          <button
-            onClick={openTokenPage}
-            className="btn-press inline-flex w-fit items-center gap-1.5 rounded-lg border border-repressurizer-border bg-repressurizer-surface px-3 py-1.5 text-xs font-medium text-repressurizer-text-muted transition-colors hover:text-repressurizer-text"
-          >
-            <Globe size={13} />
-            {t("settings.family.openTokenPage")}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={openTokenPage}
+              className="btn-press inline-flex w-fit items-center gap-1.5 rounded-lg border border-repressurizer-border bg-repressurizer-surface px-3 py-1.5 text-xs font-medium text-repressurizer-text-muted transition-colors hover:text-repressurizer-text"
+            >
+              <Globe size={13} />
+              {t("settings.family.openTokenPage")}
+            </button>
+            <SteamFamilyDownload
+              checking={checking}
+              onImport={controller.importDownload}
+              setMessage={controller.setMessage}
+            />
+          </div>
         </div>
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-repressurizer-text-muted">
+          <label htmlFor="steam-family-token" className="block text-xs font-medium text-repressurizer-text-muted">
             {t("settings.family.manualFallback")}
           </label>
           <input
+            id="steam-family-token"
             type="password"
+            autoComplete="off"
+            disabled={checking}
             value={accessToken}
             onChange={(event) => setAccessToken(event.target.value)}
             onPaste={handleTokenPaste}
             placeholder={t("settings.family.tokenPlaceholder")}
             className="w-full rounded-lg border border-repressurizer-border bg-repressurizer-surface px-3 py-2 text-xs text-repressurizer-text transition-colors placeholder:text-repressurizer-text-faint focus:border-repressurizer-accent focus:outline-none"
           />
-          <p className="text-xs leading-relaxed text-repressurizer-text-faint">
-            {t("settings.family.tokenHelp")}
-          </p>
           <div className="flex flex-wrap gap-2">
             <button
               onClick={saveToken}
-              disabled={!hasStoreToken}
+              disabled={checking || !hasStoreToken}
               className="btn-press rounded-lg border border-repressurizer-border bg-repressurizer-surface px-3 py-1.5 text-xs font-medium text-repressurizer-text-muted transition-colors hover:text-repressurizer-text disabled:opacity-40"
             >
               {t("settings.family.saveToken")}
             </button>
             <button
               onClick={clearToken}
-              disabled={!tokenSavedAt && !accessToken}
+              disabled={checking || (!tokenSavedAt && !accessToken)}
               className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-repressurizer-border bg-repressurizer-surface px-3 py-1.5 text-xs font-medium text-repressurizer-text-muted transition-colors hover:text-repressurizer-danger disabled:opacity-40"
             >
               <TrashSimple size={13} />
@@ -134,7 +142,7 @@ export function SteamFamilySettingsSection({
             </button>
             <button
               onClick={probe}
-              disabled={checking || (!hasWebApiKey && !hasStoreToken)}
+              disabled={checking || (!hasStoreToken && (!hasWebApiKey || Boolean(accessToken)))}
               className="btn-press flex min-w-[150px] flex-1 items-center justify-center rounded-lg bg-repressurizer-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-repressurizer-accent-hover disabled:opacity-40"
             >
               {checking ? t("settings.family.checking") : t("settings.family.probe")}

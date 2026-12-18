@@ -3,6 +3,7 @@ import {
   isDetailsCacheCurrent,
 } from "../../../stores/gameStore";
 import type {
+  CategorizerType,
   AutoCategorizePreset,
   AutoCategorizePresetConfig,
 } from "../../../stores/autoCategorizeStore";
@@ -31,20 +32,7 @@ import type {
   SteamReviewSummary,
 } from "../../../lib/types";
 
-export type CategorizerType =
-  | "hours"
-  | "genre"
-  | "tags"
-  | "year"
-  | "score"
-  | "rating"
-  | "hltb"
-  | "devpub"
-  | "flags"
-  | "language"
-  | "platform"
-  | "name"
-  | "custom";
+export type { CategorizerType };
 
 export type CategorizerRequirement = "details" | "releaseDates" | "ratings" | "hltb";
 

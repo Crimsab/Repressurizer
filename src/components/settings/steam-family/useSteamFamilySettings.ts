@@ -6,6 +6,8 @@ import { useT } from "../../../lib/i18n";
 import {
   clearSteamFamilyToken,
   extractStoreWebApiToken,
+  familyAuthFailureStatus,
+  STEAM_FAMILY_ACCOUNT_URL,
   isSteamFamilyTokenRefreshRecommended,
   loadSteamFamilyToken,
   saveSteamFamilyToken,
@@ -39,6 +41,8 @@ export interface SteamFamilySettingsController {
   saveToken: () => Promise<void>;
   clearToken: () => Promise<void>;
   probe: () => Promise<void>;
+  importDownload: (result: FamilyLibraryResult) => void;
+  setMessage: SetTransientMessage;
 }
 
 function redactTail(value: string | null | undefined): string | null {
@@ -87,16 +91,18 @@ export function useSteamFamilySettings(
 
   const handleTokenPaste = (event: ClipboardEvent<HTMLInputElement>) => {
     const pasted = event.clipboardData.getData("text");
-    const token = extractStoreWebApiToken(pasted);
-    if (token && token !== pasted.trim()) {
-      event.preventDefault();
-      setAccessToken(token);
-      setMessage(t("settings.family.tokenExtracted"), 2000);
+    const token = extractStoreWebApiToken(pasted, steamId64);
+    event.preventDefault();
+    if (!token) {
+      setMessage(t("settings.family.tokenRequired"));
+      return;
     }
+    setAccessToken(token);
+    setMessage(token !== pasted.trim() ? t("settings.family.tokenExtracted") : "", 2000);
   };
 
   const saveToken = async () => {
-    const token = extractStoreWebApiToken(accessToken);
+    const token = extractStoreWebApiToken(accessToken, steamId64);
     if (!token) {
       setMessage(t("settings.family.tokenRequired"));
       return;
@@ -127,18 +133,28 @@ export function useSteamFamilySettings(
 
   const openTokenPage = async () => {
     try {
-      await open("https://store.steampowered.com/pointssummary/ajaxgetasyncconfig");
+      await open(STEAM_FAMILY_ACCOUNT_URL);
       setMessage(t("settings.family.tokenPageOpened"), 2000);
     } catch (error) {
       setMessage(t("settings.family.tokenPageFailed", { error: String(error) }));
     }
   };
 
+  const applyFamilyResult = (familyResult: FamilyLibraryResult) => {
+    const games = familyAppsToOwnedGames(familyResult.apps);
+    setResult(familyResult);
+    useFamilyStore.getState().setResult(familyResult);
+    useProviderHealthStore.getState().record("steam-family", "success");
+    useLibraryInboxStore.getState().observeFamily(games.map((game) => game.appid));
+    useLibraryInboxStore.getState().observeProviderHealth(useProviderHealthStore.getState().providers);
+    mergeGames(games);
+  };
+
   const probe = async () => {
     setChecking(true);
     setResult(null);
     setMessage("");
-    const normalizedAccessToken = extractStoreWebApiToken(accessToken);
+    const normalizedAccessToken = extractStoreWebApiToken(accessToken, steamId64);
     if (normalizedAccessToken && normalizedAccessToken !== accessToken) {
       setAccessToken(normalizedAccessToken);
     }
@@ -152,12 +168,6 @@ export function useSteamFamilySettings(
       steamId64: redactTail(steamId64),
     });
     try {
-      if (normalizedAccessToken) {
-        const cache = await saveSteamFamilyToken(normalizedAccessToken, false);
-        if (generation !== runtimeGeneration()) return;
-        if (cache) applyTokenCache(cache);
-      }
-
       const familyResult = await fetchFamilyLibrary(
         apiKey,
         normalizedAccessToken || undefined,
@@ -178,14 +188,7 @@ export function useSteamFamilySettings(
         playtimeUnavailable: Boolean(familyResult.playtime_unavailable_reason),
         durationMs: Math.round(performance.now() - startedAt),
       });
-      setResult(familyResult);
-      useFamilyStore.getState().setResult(familyResult);
-      useProviderHealthStore.getState().record("steam-family", "success");
-      useLibraryInboxStore.getState().observeFamily(
-        familyAppsToOwnedGames(familyResult.apps).map((game) => game.appid),
-      );
-      useLibraryInboxStore.getState().observeProviderHealth(useProviderHealthStore.getState().providers);
-      mergeGames(familyAppsToOwnedGames(familyResult.apps));
+      applyFamilyResult(familyResult);
       if (familyResult.auth_used === "access_token" && normalizedAccessToken) {
         const cache = await saveSteamFamilyToken(normalizedAccessToken, true);
         if (generation !== runtimeGeneration()) return;
@@ -200,8 +203,12 @@ export function useSteamFamilySettings(
         error: String(error),
         durationMs: Math.round(performance.now() - startedAt),
       });
-      const tokenHint = normalizedAccessToken ? t("settings.family.expiredHint") : "";
-      setMessage(t("settings.family.failed", { error: String(error), hint: tokenHint }));
+      const status = familyAuthFailureStatus(error);
+      setMessage(
+        status
+          ? t(normalizedAccessToken ? "settings.family.expiredHint" : "onboarding.family.apiRejected", { status })
+          : t("settings.family.failed", { error: String(error) }),
+      );
     } finally {
       console.groupEnd();
       setChecking(false);
@@ -222,7 +229,7 @@ export function useSteamFamilySettings(
     checking,
     result,
     lastFetched,
-    hasStoreToken: Boolean(extractStoreWebApiToken(accessToken)),
+    hasStoreToken: Boolean(extractStoreWebApiToken(accessToken, steamId64)),
     hasWebApiKey: Boolean(apiKey),
     includeNonGames,
     setIncludeNonGames: (value) => setSettings({ includeSteamFamilyNonGames: value }),
@@ -231,5 +238,10 @@ export function useSteamFamilySettings(
     saveToken,
     clearToken,
     probe,
+    importDownload: (download) => {
+      applyFamilyResult(download);
+      setMessage(t("settings.family.imported"));
+    },
+    setMessage,
   };
 }

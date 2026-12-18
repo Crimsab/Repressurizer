@@ -1,7 +1,7 @@
 import { onRuntimeInvalidated, runtimeGeneration } from "../lib/runtimeGeneration";
 import { create } from "zustand";
 import { fetchGameDetails, fetchGamePriceOverviews, fetchHltb, fetchAchievementsSummary, fetchSteamReviewSummary, fetchStoreReleaseDates } from "../lib/tauri";
-import { detailsCacheNeedsRefresh, isDetailsCacheCurrent, useGameStore } from "./gameStore";
+import { isDetailsCacheCurrent, useGameStore } from "./gameStore";
 import { useHltbStore } from "./hltbStore";
 import { useAchievementsStore } from "./achievementsStore";
 import { useSteamRatingsStore } from "./steamRatingsStore";
@@ -11,7 +11,7 @@ import { useSettingsStore } from "./settingsStore";
 import { classifyProviderError, type ProviderOutcome } from "../lib/providerHealth";
 import { useProviderHealthStore } from "./providerHealthStore";
 import { extractReleaseYear } from "../lib/search";
-import { detailsPriceNeedsCurrencyRefresh } from "../lib/prices";
+import { planDetailRefresh } from "../lib/detailsCache";
 import { bestAvailableReleaseDate, storeReleaseDateNeedsRefresh } from "../lib/releaseDates";
 import { isSteamRatingFresh, isSteamReviewRateLimitedError } from "../lib/steamRatings";
 import { getHltbHours } from "../lib/hltb";
@@ -230,17 +230,13 @@ export const useBackgroundFetchStore = create<BackgroundFetchState>((set, get) =
         if (options?.force) missingIds.forEach((id) => _pendingDetailsForceIds.add(id));
         return;
       }
-      // Filter out games already permanently failed (removed from Steam)
-      const { isIgnored } = useFailedGamesStore.getState();
-      const details = useGameStore.getState().details;
       const settings = useSettingsStore.getState();
-      const currency = settings.currency ?? "EUR";
-      const storeCountryCode = settings.storeCountryCode ?? "IT";
-      const ids = missingIds.filter((id) => {
-        if (isIgnored(id)) return false;
-        if (options?.force) return true;
-        const detail = details[id];
-        return detailsCacheNeedsRefresh(detail, settings.detailsCacheMaxAgeDays) || detailsPriceNeedsCurrencyRefresh(detail, currency, storeCountryCode);
+      const { detailIds: ids, priceOnlyIds } = planDetailRefresh(missingIds, useGameStore.getState().details, {
+        ignoredDetailFails: useFailedGamesStore.getState().fails,
+        currency: settings.currency ?? "EUR",
+        storeCountryCode: settings.storeCountryCode ?? "IT",
+        detailsMaxAgeDays: settings.detailsCacheMaxAgeDays,
+        forceDetails: options?.force,
       });
       if (ids.length === 0) {
         console.log(`[Details] All ${missingIds.length} requested games are already cached or ignored`);
@@ -263,7 +259,7 @@ export const useBackgroundFetchStore = create<BackgroundFetchState>((set, get) =
         detailsCoolingDown: false,
         detailsCooldownSecs: 0,
       });
-      launchRun("Details", _detailsRun, run, () => _runDetailsLoop(ids, run), () => {
+      launchRun("Details", _detailsRun, run, () => _runDetailsLoop(ids, priceOnlyIds, run), () => {
         _extraDelayMs = 0;
         _setState({ detailsRunning: false, detailsCurrentName: "", detailsCoolingDown: false, detailsCooldownSecs: 0 });
       });
@@ -510,7 +506,7 @@ function onDetailsSuccess() {
 
 // ── Steam details loop ────────────────────────────────────────────────────────
 
-async function _runDetailsLoop(missingIds: number[], run: RunToken) {
+async function _runDetailsLoop(missingIds: number[], priceOnlyIds: number[], run: RunToken) {
   const isCurrent = () => _detailsRun.isCurrent(run);
   const buffer: GameDetails[] = [];
   const generation = runtimeGeneration();
@@ -527,12 +523,7 @@ async function _runDetailsLoop(missingIds: number[], run: RunToken) {
   const currency = settings.currency ?? "EUR";
   const storeCountryCode = settings.storeCountryCode ?? "IT";
   const cc = storeCountryCode.toLowerCase();
-  const currentDetails = useGameStore.getState().details;
   const failedGamesStore = useFailedGamesStore.getState();
-  const priceOnlyIds = missingIds.filter((id) => {
-    const detail = currentDetails[id];
-    return isDetailsCacheCurrent(detail) && detailsPriceNeedsCurrencyRefresh(detail, currency, storeCountryCode);
-  });
   const priceOnlyIdSet = new Set(priceOnlyIds);
   const fullDetailIds = missingIds.filter((id) => !priceOnlyIdSet.has(id));
 
