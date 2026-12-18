@@ -1,3 +1,4 @@
+import { DEFAULT_DISK_CONFIG, type DiskConfig } from "../lib/diskCategorizer";
 import { create } from "zustand";
 import {
   cloneDefaultCustomConfig,
@@ -20,6 +21,7 @@ import type {
 import { defaultSteamRatingRules } from "../lib/steamRatings";
 
 export type CategorizerType =
+  | "disk"
   | "hours"
   | "genre"
   | "tags"
@@ -39,6 +41,7 @@ export type AutoCategorizeDiaryAction = "existingColumn" | "newColumn" | "autoCo
 export const AUTO_CATEGORIZE_RESULT_SCOPE_VERSION = 3;
 
 export type AutoCategorizePresetConfig =
+  | DiskConfig
   | HoursConfig
   | GenreConfig
   | TagsConfig
@@ -80,6 +83,7 @@ interface AutoCategorizeState {
   resultScopeVersion: number;
   lastType: CategorizerType;
   lastStep: PersistStep;
+  diskConfig: DiskConfig;
   hoursConfig: HoursConfig;
   genreConfig: GenreConfig;
   tagsConfig: TagsConfig;
@@ -171,6 +175,7 @@ const defaults: Omit<AutoCategorizeState, "set"> = {
   resultScopeVersion: AUTO_CATEGORIZE_RESULT_SCOPE_VERSION,
   lastType: "hours",
   lastStep: "choose",
+  diskConfig: DEFAULT_DISK_CONFIG,
   hoursConfig: DEFAULT_HOURS_CONFIG,
   genreConfig: DEFAULT_GENRE_CONFIG,
   tagsConfig: DEFAULT_TAGS_CONFIG,
@@ -242,6 +247,7 @@ function normalizePreset(raw: unknown): AutoCategorizePreset | null {
 
 function isCategorizerType(value: unknown): value is CategorizerType {
   return (
+    value === "disk" ||
     value === "hours" ||
     value === "genre" ||
     value === "tags" ||

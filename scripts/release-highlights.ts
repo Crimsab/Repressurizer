@@ -1,4 +1,6 @@
 const RELEASE_HIGHLIGHTS: Record<string, string> = {
+  "1.1.0":
+    "Group installed games by Steam library and size on disk. Check space used in MB, refresh missing or outdated details straight from the inbox, and import your shared Steam Family library without copying a token.",
   "1.0.1":
     "Retry Steam achievement updates for just the affected games. Alerts clear from your inbox automatically when updates succeed.",
   "1.0.0":

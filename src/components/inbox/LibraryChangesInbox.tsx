@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
+  ArrowClockwise,
   ArrowCounterClockwise,
   BellSimple,
   Check,
@@ -14,8 +15,10 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { useShallow } from "zustand/react/shallow";
-import type { InboxCategory, InboxEventStatus, LibraryInboxEvent } from "../../lib/libraryInbox";
+import { isMetadataEvent, type InboxCategory, type InboxEventStatus, type LibraryInboxEvent } from "../../lib/libraryInbox";
 import { useT, type TranslationKey } from "../../lib/i18n";
+import { useBackgroundFetchStore } from "../../stores/backgroundFetchStore";
+import { refreshInboxMetadata } from "../../stores/inboxMetadata";
 import { useCategoryStore } from "../../stores/categoryStore";
 import { useDiaryActionHistoryStore, makeDiaryActionSnapshot } from "../../stores/diaryActionHistoryStore";
 import { useDiaryStore } from "../../stores/diaryStore";
@@ -117,9 +120,6 @@ export function LibraryChangesInbox({ onClose, onOpenAutoCat, onRefresh }: { onC
     } else if (event.recommendedAction === "run-autocat") {
       onClose();
       onOpenAutoCat();
-    } else if (event.recommendedAction === "refresh-provider") {
-      onClose();
-      onRefresh();
     } else {
       transition([event.id], "reviewed");
     }
@@ -186,7 +186,8 @@ function filterMatches(event: LibraryInboxEvent, filter: InboxFilter, now: numbe
 
 function InboxCard({ event, gameNames, selected, onSelect, onAction, onDeepLink, onClose, onRefresh }: { onClose: () => void; onRefresh: () => void; event: LibraryInboxEvent; gameNames: string[]; selected: boolean; onSelect: (checked: boolean) => void; onAction: (status: InboxEventStatus) => void; onDeepLink: () => void }) {
   const t = useT();
-  const sample = gameNames.slice(0, 3).join(", ");
+  const metadata = isMetadataEvent(event);
+  const sample = gameNames.slice(0, 3).join(", ") + (metadata && gameNames.length > 3 ? "…" : "");
   const provider = event.kind === "provider-error" ? providerCopy(event, t) : null;
   const detail = provider?.detail ?? t(`inbox.event.${event.kind}.detail` as TranslationKey, { count: event.count, games: sample || t("inbox.unknownGames"), context: event.context ?? "" });
   return <article data-testid={`inbox-event-${event.kind}`} className={`rounded-xl border p-3 transition-colors sm:p-4 ${selected ? "border-repressurizer-accent/50 bg-repressurizer-accent/5" : "border-repressurizer-border-subtle bg-repressurizer-bg/55"}`}>
@@ -196,13 +197,33 @@ function InboxCard({ event, gameNames, selected, onSelect, onAction, onDeepLink,
         <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="text-sm font-medium text-repressurizer-text">{provider?.title ?? t(`inbox.event.${event.kind}.title` as TranslationKey, { count: event.count })}</h3><p className="mt-1 text-xs leading-relaxed text-repressurizer-text-muted">{detail}</p></div><span className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${event.importance === "error" ? "border-repressurizer-danger/25 bg-repressurizer-danger/10 text-repressurizer-danger" : event.importance === "important" ? "border-amber-400/25 bg-amber-400/10 text-amber-300" : "border-repressurizer-border text-repressurizer-text-faint"}`}>{t(`inbox.importance.${event.importance}` as TranslationKey)}</span></div>
         {provider && <ProviderAction event={event} onClose={onClose} onRefresh={onRefresh} />}
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-repressurizer-text-faint">{!provider && <><span>{event.source}</span><span>{t("inbox.confidence", { level: t(`inbox.confidence.${event.confidence}` as TranslationKey) })}</span></>}<span>{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(event.occurredAt)}</span></div>
-        <div className="mt-3 flex flex-wrap gap-1.5">{!provider && <ActionButton icon={<Check size={12} />} label={t("inbox.accept")} onClick={() => onAction("accepted")} />}<ActionButton icon={<Eye size={12} />} label={t("inbox.review")} onClick={() => onAction("reviewed")} /><ActionButton icon={<Clock size={12} />} label={t("inbox.snooze")} onClick={() => onAction("snoozed")} /><ActionButton icon={<Prohibit size={12} />} label={t("inbox.ignore")} onClick={() => onAction("ignored")} />{!provider && <ActionButton icon={<GameController size={12} />} label={t(`inbox.action.${event.recommendedAction}` as TranslationKey)} onClick={onDeepLink} />}</div>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {metadata && <MetadataAction event={event} />}
+          {!provider && !metadata && <ActionButton icon={<Check size={12} />} label={t("inbox.accept")} onClick={() => onAction("accepted")} />}
+          <ActionButton icon={<Eye size={12} />} label={t("inbox.review")} onClick={() => onAction("reviewed")} />
+          <ActionButton icon={<Clock size={12} />} label={t("inbox.snooze")} onClick={() => onAction("snoozed")} />
+          <ActionButton icon={<Prohibit size={12} />} label={t("inbox.ignore")} onClick={() => onAction("ignored")} />
+          {!provider && !metadata && <ActionButton icon={<GameController size={12} />} label={t(`inbox.action.${event.recommendedAction}` as TranslationKey)} onClick={onDeepLink} />}
+        </div>
       </div>
     </div>
   </article>;
 }
 
-function ActionButton({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) { return <button type="button" onClick={onClick} className="inline-flex items-center gap-1 rounded-md border border-repressurizer-border px-2 py-1 text-[10px] text-repressurizer-text-muted hover:border-repressurizer-accent/50 hover:text-white">{icon}{label}</button>; }
+function MetadataAction({ event }: { event: LibraryInboxEvent }) {
+  const t = useT();
+  const running = useBackgroundFetchStore(state => state.detailsRunning);
+  return <ActionButton
+    icon={<ArrowClockwise aria-hidden size={12} className={running ? "animate-spin" : ""} />}
+    label={running ? t("inbox.action.refreshingDetails") : t("inbox.action.refreshDetails", { count: event.count })}
+    disabled={running}
+    onClick={() => refreshInboxMetadata(event)}
+  />;
+}
+
+function ActionButton({ icon, label, onClick, disabled }: { icon: ReactNode; label: string; onClick: () => void; disabled?: boolean }) {
+  return <button type="button" disabled={disabled} onClick={onClick} className="focus-ring inline-flex items-center gap-1 rounded-md border border-repressurizer-border px-2 py-1 text-[10px] text-repressurizer-text-muted hover:border-repressurizer-accent/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-60">{icon}{label}</button>;
+}
 function BulkButton({ label, primary = false, onClick }: { label: string; primary?: boolean; onClick: () => void }) { return <button type="button" onClick={onClick} className={`rounded-lg px-3 py-1.5 text-xs font-medium ${primary ? "bg-repressurizer-accent text-white" : "border border-repressurizer-border text-repressurizer-text-muted hover:text-white"}`}>{label}</button>; }
 
 function Preferences({ disabled, onToggle }: { disabled: InboxCategory[]; onToggle: (category: InboxCategory, enabled: boolean) => void }) {

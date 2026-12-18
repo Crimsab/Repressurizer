@@ -1,3 +1,4 @@
+import { detailRefreshReason } from "./detailsCache";
 import { entityChecksum } from "./entityJournal";
 import { getHltbHours } from "./hltb";
 import { stableEventId, type MetadataProvider, type ProviderHealthRecord } from "./providerHealth";
@@ -81,6 +82,7 @@ export interface LibraryInboxObservation {
   collections: SteamCollection[];
   details: Record<number, GameDetails>;
   detailsMaxAgeDays: number;
+  ignoredDetailFails?: Record<number, number>;
   hltbData: Record<number, HltbData>;
   hltbTimeMode: HltbTimeMode;
   statuses: Record<number, string>;
@@ -156,6 +158,21 @@ function makeEvent(
   };
 }
 
+export type InboxMetadata = Pick<LibraryInboxObservation,
+  "games" | "details" | "detailsMaxAgeDays" | "ignoredDetailFails">;
+
+export function isMetadataEvent(event: LibraryInboxEvent) {
+  return event.kind === "metadata-missing" || event.kind === "metadata-stale";
+}
+
+/** Never widen a saved notification to the entire library or another condition. */
+export function metadataTargets(event: LibraryInboxEvent, input: InboxMetadata, now = Date.now()) {
+  if (!isMetadataEvent(event)) return [];
+  const expected = event.kind === "metadata-missing" ? "missing" : "stale";
+  return [...new Set(event.appIds)].filter(id => input.games[id] &&
+    detailRefreshReason(id, input.details[id], input, now) === expected);
+}
+
 export function detectLibraryInboxEvents(
   previous: LibraryInboxSnapshot | null,
   input: LibraryInboxObservation,
@@ -193,13 +210,14 @@ export function detectLibraryInboxEvents(
   const uncategorized = libraryIds.filter((appId) => !categorized.has(appId));
   if (uncategorized.length) events.push(makeEvent("uncategorized", "collections", observedAt, { appIds: uncategorized, importance: "info", source: "Steam collections", confidence: "high", recommendedAction: "run-autocat" }));
 
-  const missingDetails = libraryIds.filter((appId) => !input.details[appId]);
+  const missingDetails: number[] = [];
+  const staleDetails: number[] = [];
+  for (const id of libraryIds) {
+    const reason = detailRefreshReason(id, input.details[id], input, observedAt);
+    if (reason === "missing") missingDetails.push(id);
+    if (reason === "stale") staleDetails.push(id);
+  }
   if (missingDetails.length) events.push(makeEvent("metadata-missing", "metadata", observedAt, { appIds: missingDetails, importance: "info", source: "Steam Store metadata", confidence: "high", recommendedAction: "refresh-provider" }));
-  const staleBefore = observedAt - Math.max(0, input.detailsMaxAgeDays) * 86_400_000;
-  const staleDetails = libraryIds.filter((appId) => {
-    const fetchedAt = input.details[appId]?.fetched_at;
-    return fetchedAt != null && fetchedAt < staleBefore;
-  });
   if (staleDetails.length) events.push(makeEvent("metadata-stale", "metadata", observedAt, { appIds: staleDetails, importance: "info", source: "Steam Store metadata", confidence: "high", recommendedAction: "refresh-provider" }));
 
   const finishedPlaying: number[] = [];

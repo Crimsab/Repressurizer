@@ -156,7 +156,10 @@ See the [Diary guide](https://crimsab.github.io/Repressurizer/user-guide/diary/)
 
 ## Build useful AutoCat collections
 
-AutoCat can create or update collections from local playtime, cached Steam
+Use **Size on disk** to see how much space each game uses in MB, filter by
+Steam library and create collections for a size range.
+
+AutoCat can also create or update collections from local playtime, cached Steam
 metadata, HLTB data, reviews, languages, platforms, developers, publishers,
 Diary fields, custom rules, and imported Depressurizer presets. Achievement
 progress remains available to search, the Diary, and the Session Planner; it is

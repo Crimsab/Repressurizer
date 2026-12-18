@@ -227,3 +227,94 @@ for (const rotateKey of [true, false]) {
     expect(state).toEqual({outcome:rotateKey ? "auth" : "success",warning:rotateKey});
   });
 }
+
+async function seedMetadata(page: Page, ignoredOnly = false) {
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /All 11/ })).toBeVisible();
+  await page.evaluate(async (ignoredOnly) => {
+    const { useBackgroundFetchStore: background } = await import("/src/stores/backgroundFetchStore.ts");
+    const { useGameStore: library } = await import("/src/stores/gameStore.ts");
+    const { useSettingsStore: settings } = await import("/src/stores/settingsStore.ts");
+    const { useFailedGamesStore: failed } = await import("/src/stores/failedGamesStore.ts");
+    const { useLibraryInboxStore: inbox } = await import("/src/stores/libraryInboxStore.ts");
+    const { DETAILS_CACHE_SCHEMA_VERSION } = await import("/src/lib/detailsCache.ts");
+    background.getState().stopDetailsFetch();
+    settings.setState({ steamDetailsDelayMs: 100, detailsCacheMaxAgeDays: 30, storeCountryCode: "IT", currency: "EUR" });
+    const games = library.getState().games;
+    const ids = Object.keys(games).map(Number);
+    const old = Date.now() - 40 * 86_400_000;
+    const details = Object.fromEntries(ids.filter(id => ignoredOnly || id !== 753640).map(id => [id, {
+      app_id: id, name: games[id].name, cache_schema: DETAILS_CACHE_SCHEMA_VERSION,
+      fetched_at: id === 39140 || (!ignoredOnly && [632470, 1145360].includes(id)) ? old : Date.now(),
+      price_currency: "EUR", price_country_code: id === 632470 && !ignoredOnly ? "DE" : "IT",
+      price_initial: 1000, price_final: 1000, genres: [], categories: [], developers: [], publishers: [],
+      supported_languages: [], platforms: { windows: true, mac: false, linux: false },
+    }]));
+    library.setState({ details });
+    failed.setState({ fails: { 39140: 3 } });
+    inbox.setState({ events: [], history: [], disabledCategories: [], snapshot: null, hydrated: true });
+    inbox.getState().observe({
+      games, steamLibraryAppIds: ids, installedAppIds: [], familyAppIds: [], familyObservedAt: null,
+      collections: [], details, ignoredDetailFails: failed.getState().fails, detailsMaxAgeDays: 30,
+      hltbData: {}, hltbTimeMode: "main_story", statuses: {}, diaryEntries: {},
+    });
+    if (!ignoredOnly) {
+      // A game outside the notification becomes stale before the click.
+      library.setState({ details: { ...details, 12100: { ...details[12100], fetched_at: old } } });
+    }
+    const api = (window as any).__TAURI_INTERNALS__;
+    const invoke = api.invoke.bind(api);
+    const calls: number[] = [];
+    (window as any).metadataCalls = calls;
+    api.invoke = async (command: string, args: any, options: any) => {
+      if (command === "fetch_library" || command === "fetch_game_price_overviews") calls.push(-1);
+      if (command === "fetch_game_details") {
+        calls.push(args.appId);
+        if (args.appId === 1145360 && calls.filter(id => id === 1145360).length === 1) {
+          throw new Error("Store API returned failure");
+        }
+      }
+      return invoke(command, args, options);
+    };
+  }, ignoredOnly);
+}
+
+test("issue 130: refresh only the games on each card and retain failed details for retry", async ({ page }) => {
+  await seedMetadata(page);
+  const inbox = await openInbox(page);
+  const stale = inbox.getByTestId("inbox-event-metadata-stale");
+  const missing = inbox.getByTestId("inbox-event-metadata-missing");
+  await expect(stale).toContainText("Disco Elysium");
+  await expect(stale).not.toContainText("FINAL FANTASY");
+  await stale.getByRole("button", { name: "Refresh Steam details (2)" }).click();
+  await expect(stale).not.toContainText("Disco Elysium");
+  await expect(stale).toContainText("Hades");
+  await stale.getByRole("button", { name: "Refresh Steam details (1)" }).click();
+  await expect(stale).toHaveCount(0);
+  await expect(missing).toContainText("Outer Wilds");
+  await missing.getByRole("button", { name: "Refresh Steam details (1)" }).click();
+  await expect(missing).toHaveCount(0);
+  await expect(inbox).toBeVisible();
+  expect(await page.evaluate(() => (window as any).metadataCalls)).toEqual([632470, 1145360, 1145360, 753640]);
+});
+
+test("issue 131: ignored details are skipped consistently by AutoCat and collection refresh", async ({ page }) => {
+  await seedMetadata(page, true);
+  await page.getByRole("button", { name: /Auto-Categorize/ }).click();
+  const auto = page.getByRole("dialog", { name: "Auto-Categorize" });
+  await expect(auto).toContainText("Ignored entries (1)");
+  await expect(auto).not.toContainText("Outdated details");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /RPG/ }).click({ button: "right" });
+  await page.getByRole("button", { name: /Refresh cache/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Refresh cached metadata" });
+  await dialog.getByLabel("Refresh even when details are still current").uncheck();
+  await expect(dialog.getByRole("checkbox", { name: /Steam details 0/ })).toBeChecked();
+  await expect(dialog).toContainText("Ignored entries (1)");
+  await page.evaluate(async () => {
+    const { useFailedGamesStore } = await import("/src/stores/failedGamesStore.ts");
+    useFailedGamesStore.getState().resetFailure(39140);
+  });
+  await expect(dialog.getByRole("checkbox", { name: /Steam details 1/ })).toBeChecked();
+  await expect(dialog).not.toContainText("Ignored entries (1)");
+});

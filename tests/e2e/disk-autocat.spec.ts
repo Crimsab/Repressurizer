@@ -1,0 +1,40 @@
+import { expect, test } from "@playwright/test";
+import { installTauriMock } from "./tauriMock";
+
+test("Size on disk filters Steam libraries and saves a reusable MB range", async ({ page }, testInfo) => {
+  await installTauriMock(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: /Auto-Categorize/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Auto-Categorize" });
+  await dialog.getByRole("button", { name: /Size on disk/ }).click();
+  await expect(dialog.getByText("20,480 MB", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("14,848 MB", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: /All Steam libraries/ }).click();
+  await page.getByRole("option", { name: /D:/ }).click();
+  await expect(dialog.getByText(/Disco Elysium/)).toHaveCount(0);
+  await dialog.getByLabel("Minimum MB").fill("14000");
+  await dialog.getByLabel(/Under MB/).fill("13000");
+  await expect(dialog.getByRole("button", { name: "Run", exact: true })).toBeDisabled();
+  await dialog.getByLabel(/Under MB/).fill("15000");
+  await expect(dialog.getByText("Hades", { exact: true })).toBeVisible();
+  await dialog.getByPlaceholder("Preset name").fill("Games on D");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await page.screenshot({ path: testInfo.outputPath("size-on-disk.png") });
+  await dialog.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(dialog.getByText("Preview sort")).toBeVisible();
+  await expect(dialog.getByText("(Steam) D: · 14000–<15000 MB")).toBeVisible();
+  await dialog.getByRole("button", { name: "Export diff" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Preview diff exported.");
+  const exported = await page.evaluate(() => JSON.parse(localStorage.getItem("repressurizer-last-written-text")!));
+  expect(exported.categories).toMatchObject([{ addedAppIds: [1145360] }]);
+  expect(JSON.stringify(exported)).not.toContain("SteamLibrary");
+  await dialog.getByRole("button", { name: "Back", exact: true }).click();
+  await dialog.getByRole("button", { name: "Back", exact: true }).click();
+  await dialog.getByRole("button", { name: "Run all 1", exact: true }).click();
+  await expect(dialog.getByText("(Steam) D: · 14000–<15000 MB")).toBeVisible();
+  await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect.poll(() => page.evaluate(async () => {
+    const { useCategoryStore } = await import("/src/stores/categoryStore.ts");
+    return useCategoryStore.getState().collections.find(c => c.name.startsWith("(Steam) D:"))?.added;
+  })).toEqual([1145360]);
+});

@@ -1,4 +1,3 @@
-import { detailsPriceNeedsCurrencyRefresh } from "./prices";
 import { storeReleaseDateNeedsRefresh } from "./releaseDates";
 import { isSteamRatingFresh } from "./steamRatings";
 import type { HltbData } from "./tauri";
@@ -9,8 +8,8 @@ import type {
   SteamCollection,
   SteamReviewSummary,
 } from "./types";
-import { detailsCacheNeedsRefresh, isDetailsCacheCurrent } from "./detailsCache";
-import { HLTB_MAX_FAILS, MAX_FAIL_RUNS } from "./fetchGuards";
+import { isDetailsCacheCurrent, planDetailRefresh } from "./detailsCache";
+import { HLTB_MAX_FAILS } from "./fetchGuards";
 
 export interface MetadataRefreshOptions {
   includeDetails: boolean;
@@ -28,6 +27,7 @@ export interface MetadataRefreshOptions {
 export interface MetadataRefreshPlan {
   appIds: number[];
   detailIds: number[];
+  ignoredDetailCount: number;
   ratingItems: MetadataRefreshItem[];
   hltbItems: MetadataRefreshItem[];
   releaseDateItems: MetadataRefreshItem[];
@@ -95,15 +95,10 @@ export function buildMetadataRefreshPlan({
     name: games[appId]?.name || details[appId]?.name || `#${appId}`,
   });
 
-  const detailIds = options.includeDetails
-    ? uniqueIds.filter((id) => {
-        if ((ignoredDetailFails[id] ?? 0) >= MAX_FAIL_RUNS) return false;
-        if (options.forceDetails) return true;
-        const detail = details[id];
-        return detailsCacheNeedsRefresh(detail, detailsMaxAgeDays)
-          || detailsPriceNeedsCurrencyRefresh(detail, currency, storeCountryCode);
-      })
-    : [];
+  const { detailIds, ignoredCount: ignoredDetailCount } = planDetailRefresh(
+    options.includeDetails ? uniqueIds : [], details,
+    { ignoredDetailFails, currency, storeCountryCode, detailsMaxAgeDays, forceDetails: options.forceDetails },
+  );
 
   const ratingItems = options.includeRatings
     ? uniqueIds
@@ -134,6 +129,7 @@ export function buildMetadataRefreshPlan({
   return {
     appIds: uniqueIds,
     detailIds,
+    ignoredDetailCount,
     ratingItems,
     hltbItems,
     releaseDateItems,

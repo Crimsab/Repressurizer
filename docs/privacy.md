@@ -36,10 +36,15 @@ Local app data may include:
 - Local notes, ratings, tags, statuses, and ignored-fetch state.
 - Family library cache.
 
-The Steam Family browser helper reads plain text from the system clipboard only
-after you click `Import from clipboard`. It extracts and stores only the
-`webapi_token` field from the copied Steam JSON. Repressurizer does not read or
-store Steam browser cookies, passwords, or broader session material.
+Steam Family can import a shared library file downloaded from the Steam Store.
+This file contains app details and Steam account IDs. Repressurizer checks the
+owner ID locally and caches the library data. The file stays in your downloads
+until you remove it.
+
+The optional Steam Family token field reads text when you paste into it.
+For Steam JSON, only the Store token is retained. The app saves the token and
+timestamps locally when you select `Save token` or successfully probe with it.
+Repressurizer does not read browser cookies or passwords.
 
 Steam collection backups are stored next to the Steam collection file they protect. When Steam's local LevelDB catalog cache is present, Repressurizer stores a matching raw LevelDB catalog backup next to the JSON backup so restores keep both catalog copies in sync.
 

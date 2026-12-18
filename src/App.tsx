@@ -35,6 +35,7 @@ import { useAppNameOverrideStore } from "./stores/appNameOverrideStore";
 import { useBackgroundFetchStore } from "./stores/backgroundFetchStore";
 import { useProviderHealthStore } from "./stores/providerHealthStore";
 import { useEntityJournalStore } from "./stores/entityJournalStore";
+import { watchInboxMetadata } from "./stores/inboxMetadata";
 import { useLibraryInboxStore } from "./stores/libraryInboxStore";
 import { useCollectionTimeMachineStore } from "./stores/collectionTimeMachineStore";
 import { useConflictResolverStore } from "./stores/conflictResolverStore";
@@ -791,6 +792,7 @@ function AppContent() {
         collections: resolvedCollections,
         details: useGameStore.getState().details,
         detailsMaxAgeDays: currentSettings.detailsCacheMaxAgeDays,
+        ignoredDetailFails: useFailedGamesStore.getState().fails,
         hltbData: useHltbStore.getState().data,
         hltbTimeMode: currentSettings.hltbTimeMode,
         statuses: useStatusStore.getState().statuses,
@@ -1001,6 +1003,10 @@ function AppContent() {
       window.clearInterval(timer);
     };
   }, []);
+
+  useEffect(() => {
+    if (interactiveStartupReady) return watchInboxMetadata();
+  }, [interactiveStartupReady]);
 
   // Achievement requests often finish well after the library refresh. Reconcile
   // once at the end of each run, without refreshing Steam or writing per game.

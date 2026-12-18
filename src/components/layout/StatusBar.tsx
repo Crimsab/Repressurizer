@@ -1,14 +1,14 @@
 import { useDeferredValue, useMemo, useState } from "react";
-import { detailsCacheNeedsRefresh, isDetailsCacheCurrent, useGameStore } from "../../stores/gameStore";
+import { isDetailsCacheCurrent, useGameStore } from "../../stores/gameStore";
 import { useCategoryStore } from "../../stores/categoryStore";
 import { useStatusStore, STATUS_META, type GameStatus } from "../../stores/statusStore";
 import { useBackgroundFetchStore } from "../../stores/backgroundFetchStore";
-import { MAX_FAIL_RUNS, useFailedGamesStore } from "../../stores/failedGamesStore";
+import { useFailedGamesStore } from "../../stores/failedGamesStore";
 import { HLTB_MAX_FAILS, useHltbIgnoredStore } from "../../stores/hltbIgnoredStore";
 import { useHltbStore } from "../../stores/hltbStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useSteamRatingsStore } from "../../stores/steamRatingsStore";
-import { detailsPriceNeedsCurrencyRefresh } from "../../lib/prices";
+import { detailRefreshReason } from "../../lib/detailsCache";
 import { storeReleaseDateNeedsRefresh } from "../../lib/releaseDates";
 import { steamRatingIdsNeedingFetch } from "../../lib/steamRatings";
 import { startCachePreparation } from "../../lib/cachePreparation";
@@ -218,14 +218,13 @@ export function StatusBar({ showKanbanTip = false }: { showKanbanTip?: boolean }
   const freshnessHour = Math.floor(Date.now() / 3_600_000);
   const cachePreparationMissing = useMemo(() => {
     let missing = ratingsHydrated ? steamRatingIdsNeedingFetch(deferredGames, deferredRatings).length : 0;
+    const policy = { ignoredDetailFails, detailsMaxAgeDays: detailsCacheMaxAgeDays, currency, storeCountryCode };
+    const now = Date.now();
     for (const key of Object.keys(deferredGames)) {
       const id = Number(key);
       const detail = deferredDetails[id];
-      if (
-        (ignoredDetailFails[id] ?? 0) < MAX_FAIL_RUNS &&
-        (detailsCacheNeedsRefresh(detail, detailsCacheMaxAgeDays) ||
-          detailsPriceNeedsCurrencyRefresh(detail, currency, storeCountryCode))
-      ) missing += 1;
+      const reason = detailRefreshReason(id, detail, policy, now);
+      if (reason && reason !== "ignored") missing += 1;
       if (!deferredHltbData[id] && (ignoredHltbFails[id] ?? 0) < HLTB_MAX_FAILS) missing += 1;
       if (isDetailsCacheCurrent(detail) && storeReleaseDateNeedsRefresh(detail)) missing += 1;
     }

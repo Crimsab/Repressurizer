@@ -7,6 +7,9 @@ import {
   providerHealthInboxEvents,
   libraryCollectionsChecksum,
   compactLibraryInboxEvents,
+  isMetadataEvent,
+  metadataTargets,
+  type InboxMetadata,
   type InboxCategory,
   type InboxEventStatus,
   type LibraryInboxEvent,
@@ -40,6 +43,7 @@ interface LibraryInboxState extends PersistedLibraryInbox {
   hydrated: boolean;
   hydrate: () => Promise<void>;
   observe: (input: LibraryInboxObservation) => void;
+  reconcileMetadata: (input: InboxMetadata) => void;
   observeProviderHealth: (providers: Partial<Record<MetadataProvider, ProviderHealthRecord>>) => void;
   addAutoCatProposal: (name: string, matchCount: number) => void;
   recordCollectionsBaseline: (collections: SteamCollection[]) => void;
@@ -125,6 +129,15 @@ function mergeEvents(
     .slice(0, MAX_EVENTS);
 }
 
+// A later alert can reuse a stable ID. Undo must not change the new alert.
+function retireHistory(history: InboxActionHistoryEntry[], retired: Set<string>) {
+  return retired.size ? history.map(entry => ({
+    ...entry,
+    eventIds: entry.eventIds.filter(id => !retired.has(id)),
+    previous: entry.previous.filter(item => !retired.has(item.id)),
+  })).filter(entry => entry.previous.length) : history;
+}
+
 export const useLibraryInboxStore = create<LibraryInboxState>((set, get) => ({
   version: SCHEMA_VERSION,
   events: [],
@@ -146,10 +159,32 @@ export const useLibraryInboxStore = create<LibraryInboxState>((set, get) => ({
 
   observe: (input) => set((state) => {
     const detected = detectLibraryInboxEvents(state.snapshot, input);
-    const events = mergeEvents(state.events, detected.events, state.disabledCategories);
-    const next = { events, snapshot: detected.snapshot };
+    const active = new Set(detected.events.filter(isMetadataEvent).map(event => event.id));
+    const retired = new Set(state.events.filter(event => isMetadataEvent(event) &&
+      (!active.has(event.id) || state.disabledCategories.includes("metadata"))).map(event => event.id));
+    const events = mergeEvents(state.events.filter(event => !retired.has(event.id)), detected.events, state.disabledCategories);
+    const next = { events, snapshot: detected.snapshot, history: retireHistory(state.history, retired) };
     persist({ ...state, ...next });
     return next;
+  }),
+
+  reconcileMetadata: (input) => set((state) => {
+    const retired = new Set<string>();
+    const now = Date.now();
+    let changed = false;
+    const events = state.events.flatMap(event => {
+      if (!isMetadataEvent(event)) return [event];
+      const appIds = metadataTargets(event, input, now);
+      if (appIds.length === event.appIds.length && appIds.length === event.count && appIds.length) return [event];
+      changed = true;
+      if (appIds.length) return [{ ...event, appIds, count: appIds.length, lastObservedAt: now }];
+      retired.add(event.id);
+      return [];
+    });
+    if (!changed) return state;
+    const history = retireHistory(state.history, retired);
+    persist({ ...state, events, history });
+    return { events, history };
   }),
 
   observeProviderHealth: (providers) => set((state) => {
@@ -168,12 +203,7 @@ export const useLibraryInboxStore = create<LibraryInboxState>((set, get) => ({
         row.lastObservedAt === event.lastObservedAt && row.context === event.context));
     if (!retired.size && !updates.length) return state;
     const events = mergeEvents(current, updates, state.disabledCategories);
-    // A future failure can reuse the same stable ID. Undo must not change it.
-    const history = retired.size ? state.history.map(entry => ({
-      ...entry,
-      eventIds: entry.eventIds.filter(id => !retired.has(id)),
-      previous: entry.previous.filter(item => !retired.has(item.id)),
-    })).filter(entry => entry.previous.length) : state.history;
+    const history = retireHistory(state.history, retired);
     persist({ ...state, events, history });
     return { events, history };
   }),

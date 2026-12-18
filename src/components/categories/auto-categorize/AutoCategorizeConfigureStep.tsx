@@ -21,6 +21,8 @@ import type {
 } from "../../../lib/tauri";
 import type { SteamCollection } from "../../../lib/types";
 import { useT } from "../../../lib/i18n";
+import { diskConfigError, type DiskConfig } from "../../../lib/diskCategorizer";
+import { DiskConfigForm, type useDiskScan } from "./DiskConfigForm";
 import { CustomRuleBuilder } from "./CustomRuleBuilder";
 import { RuleInspectorPanel } from "./RuleInspectorPanel";
 import type {
@@ -41,7 +43,7 @@ import {
 import { SteamRatingConfigForm } from "./SteamRatingConfigForm";
 
 export function ConfigureStep({
-  type, hoursConfig, setHoursConfig, genreConfig, setGenreConfig,
+  type, diskConfig, setDiskConfig, diskScan, hoursConfig, setHoursConfig, genreConfig, setGenreConfig,
   tagsConfig, setTagsConfig, yearConfig, setYearConfig,
   devPubConfig, setDevPubConfig, flagsConfig, setFlagsConfig,
   languageConfig, setLanguageConfig,
@@ -51,6 +53,8 @@ export function ConfigureStep({
   loadedPresetId, error, onBack, onNext, onCachedOnly, cachedOnlyAvailable, cachedOnlyMissingCount,
 }: {
   type: CategorizerType;
+  diskConfig: DiskConfig; setDiskConfig: (c: DiskConfig) => void;
+  diskScan: ReturnType<typeof useDiskScan>;
   hoursConfig: HoursConfig; setHoursConfig: (c: HoursConfig) => void;
   genreConfig: GenreConfig; setGenreConfig: (c: GenreConfig) => void;
   tagsConfig: TagsConfig; setTagsConfig: (c: TagsConfig) => void;
@@ -79,6 +83,7 @@ export function ConfigureStep({
   cachedOnlyMissingCount: number;
 }) {
   const t = useT();
+  const diskBlocked = type === "disk" && (!diskScan.inventory || !!diskConfigError(diskConfig, diskScan.inventory));
   return (
     <div className="space-y-5">
       <div className="rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg px-4 py-3">
@@ -107,6 +112,7 @@ export function ConfigureStep({
           />
           <button
             type="button"
+            disabled={diskBlocked}
             onClick={onSavePreset}
             className="btn-press inline-flex items-center gap-1.5 rounded-lg bg-repressurizer-accent/15 px-3 py-2 text-sm font-medium text-repressurizer-accent transition-colors hover:bg-repressurizer-accent/25"
           >
@@ -123,6 +129,7 @@ export function ConfigureStep({
         </div>
       )}
 
+      {type === "disk" && <DiskConfigForm config={diskConfig} onChange={setDiskConfig} scan={diskScan} />}
       {type === "hours" && <HoursConfigForm config={hoursConfig} onChange={setHoursConfig} />}
       {type === "genre" && <GenreConfigForm config={genreConfig} onChange={setGenreConfig} suggestions={metadata.genreValues} />}
       {type === "tags" && <TagsConfigForm config={tagsConfig} onChange={setTagsConfig} suggestions={metadata.tagValues} metadata={metadata} />}
@@ -177,7 +184,7 @@ export function ConfigureStep({
               {t("auto.runCachedOnly")}
             </button>
           )}
-          <button onClick={onNext} className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-repressurizer-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover">
+          <button disabled={diskBlocked} onClick={onNext} className="btn-press disabled:opacity-50 inline-flex items-center gap-1.5 rounded-xl bg-repressurizer-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover">
             {t("auto.run")}
             <ArrowRight size={14} />
           </button>

@@ -1,6 +1,7 @@
 import { rankBacklogCandidates, type RankedBacklogGame, type RankingMode, type RankingWeights } from "./backlogRanking";
 import type { HltbData, WishlistItem } from "./tauri";
 import type { AchievementSummary, GameDetails, HltbTimeMode, OwnedGame, SteamReviewSummary } from "./types";
+import { detailsCacheNeedsRefresh } from "./detailsCache";
 import { getHltbHours } from "./hltb";
 
 export type PlannerDevice = "desktop" | "laptop" | "deck" | "custom";
@@ -281,7 +282,7 @@ export function planSession(input: SessionPlannerInput): SessionPlannerResult {
       .slice(0, 2)
       .map((contribution) => explainContribution(contribution.reason, contribution.points));
     preferenceReasons.unshift(...scoreReasons);
-    const staleData = details?.fetched_at != null && details.fetched_at < input.now - input.detailsMaxAgeDays * 86_400_000;
+    const staleData = !!details && detailsCacheNeedsRefresh(details, input.detailsMaxAgeDays, input.now);
     if (staleData) missingData.push("stale store metadata");
     candidates.push({ ...ranked, adjustedScore: Math.round((ranked.score + adjustment) * 100) / 100, requirementsPassed, preferenceReasons, missingData: [...new Set(missingData)], estimatedRemainingHours, staleData });
   }
