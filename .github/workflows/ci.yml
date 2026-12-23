@@ -14,9 +14,47 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push must not cancel a main run: that would skip its release tag and lose the build cache.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Changed areas
+    # Only pull requests are filtered. On main this job is skipped, its outputs stay empty and every check runs.
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      browser: ${{ steps.scope.outputs.browser }}
+      native: ${{ steps.scope.outputs.native }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: init.defaultBranch
+          GIT_CONFIG_VALUE_0: main
+        with:
+          fetch-depth: 2
+
+      - name: Classify changed files
+        id: scope
+        run: |
+          set -euo pipefail
+          native=false
+          browser=false
+          while IFS= read -r file; do
+            case "$file" in
+              docs/*|*.md|mkdocs.yml|requirements-docs.txt) ;;
+              src/*|tests/*|public/*|index.html) browser=true ;;
+              # Anything not known to be safe runs every check.
+              *) native=true; browser=true ;;
+            esac
+          done < <(git diff --name-only HEAD^1 HEAD)
+          echo "native=$native" | tee -a "$GITHUB_OUTPUT"
+          echo "browser=$browser" | tee -a "$GITHUB_OUTPUT"
+
   workflow-lint:
     name: Workflow lint
     runs-on: ubuntu-latest
@@ -88,6 +126,8 @@ jobs:
 
   rust-app-check:
     name: Rust app check
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.native != 'false' }}
     runs-on: ubuntu-latest
     # Slow apt mirrors alone can add more than 10 minutes.
     timeout-minutes: 60
@@ -102,12 +142,25 @@ jobs:
 
       - name: Install Tauri Linux dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
+          set -euo pipefail
+          packages=(
+            libwebkit2gtk-4.1-dev
+            libayatana-appindicator3-dev
+            librsvg2-dev
             patchelf
+          )
+          fetch() {
+            sudo timeout --kill-after=10 "$1" apt-get -o Acquire::Retries=3 update &&
+              sudo timeout --kill-after=10 "$1" apt-get -o Acquire::Retries=3 install \
+                --yes --no-install-recommends --download-only "${packages[@]}"
+          }
+          # The default mirror sometimes serves about 50 kB/s; give it two minutes, then use the main archive.
+          if ! fetch 120; then
+            echo "::warning::The default apt mirror is too slow; switching to archive.ubuntu.com"
+            sudo sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g' /etc/apt/apt-mirrors.txt
+            fetch 600
+          fi
+          sudo apt-get install --yes --no-install-recommends "${packages[@]}"
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
@@ -162,6 +215,8 @@ jobs:
 
   windows-app-check:
     name: Windows app check
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.native != 'false' }}
     # Windows-only code (WebView2, SAM bridge) is otherwise first compiled by the release job.
     runs-on: windows-2025-vs2026
     timeout-minutes: 30
@@ -194,6 +249,8 @@ jobs:
 
   rust-integration-check:
     name: Rust integration crate
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.native != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -228,12 +285,19 @@ jobs:
 
   macos-bundle-check:
     name: macOS app check
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.native != 'false' }}
     # Pull requests lint and test the macOS code; the signed universal bundle is built on main,
     # where the release gate requires a green CI run before anything is published.
-    runs-on: macos-15-intel
+    # The repository variable MACOS_RUNNER moves the job to another pool without a commit when GitHub has no capacity.
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
     # A cold universal build plus the cache upload can exceed 45 minutes on Intel runners.
     # Cancelling during the upload loses the cache, so the next run would start cold again.
     timeout-minutes: 120
+    env:
+      # Must match bundle.macOS.minimumSystemVersion. Tauri sets it only for its own cargo calls, and native
+      # crates rebuild whenever it changes, which recompiled most dependencies on every build.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
 
     steps:
       - name: Checkout
@@ -285,7 +349,6 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml steam
 
       - name: Build ad-hoc signed universal bundles
-        # tauri.macos-ci.conf.json runs prepare-macos-mcp.ts via beforeBuildCommand.
         if: ${{ github.event_name != 'pull_request' }}
         run: bun run build:macos:ci
 
@@ -300,7 +363,9 @@ jobs:
           test -n "$dmg_path"
           binary_path="$app_path/Contents/MacOS/repressurizer"
           test -x "$binary_path"
-          lipo "$binary_path" -verify_arch x86_64 arm64
+          for name in repressurizer repressurizer-cli repressurizer-mcp; do
+            lipo "$app_path/Contents/MacOS/$name" -verify_arch x86_64 arm64
+          done
           codesign --verify --deep --strict --verbose=2 "$app_path"
           mount_point=$(mktemp -d)
           hdiutil attach "$dmg_path" -nobrowse -readonly -mountpoint "$mount_point"
@@ -308,10 +373,16 @@ jobs:
           hdiutil detach "$mount_point"
           rmdir "$mount_point"
 
-  browser-smoke:
-    name: Browser smoke tests
+  browser-shards:
+    name: Browser tests (${{ matrix.shard }}/3)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.browser != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
 
     steps:
       - name: Checkout
@@ -344,18 +415,35 @@ jobs:
           key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
 
       - name: Install Playwright Chromium
-        run: bunx playwright install --with-deps chromium
+        # The runner image already ships Chrome's system libraries, so this needs no apt mirror.
+        run: bunx playwright install chromium
 
       - name: Browser smoke tests
-        run: bun run test:e2e
+        run: bun run test:e2e --shard=${{ matrix.shard }}/3
 
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
           if-no-files-found: ignore
           retention-days: 3
+
+  browser-smoke:
+    # Branch protection requires this name; it reports the combined result of the shards.
+    name: Browser smoke tests
+    needs: browser-shards
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check shard results
+        env:
+          RESULT: ${{ needs.browser-shards.result }}
+        run: |
+          echo "Browser shards: $RESULT"
+          [[ "$RESULT" == "success" || "$RESULT" == "skipped" ]]

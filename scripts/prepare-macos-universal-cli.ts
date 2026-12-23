@@ -1,4 +1,4 @@
-import { access, chmod, copyFile, mkdir } from "node:fs/promises";
+import { access, chmod, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 const repositoryRoot = join(import.meta.dir, "..");
@@ -38,12 +38,6 @@ const universalMcpBinary = join(
   "universal-apple-darwin",
   "release",
   "repressurizer-mcp",
-);
-const bundledMcpBinary = join(
-  repositoryRoot,
-  "src-tauri",
-  "binaries",
-  "repressurizer-mcp-universal-apple-darwin",
 );
 
 async function run(command: string[]) {
@@ -86,9 +80,6 @@ await run([
 ]);
 await chmod(universalMcpBinary, 0o755);
 await run(["lipo", universalMcpBinary, "-verify_arch", "x86_64", "arm64"]);
-await mkdir(dirname(bundledMcpBinary), { recursive: true });
-await copyFile(universalMcpBinary, bundledMcpBinary);
-await chmod(bundledMcpBinary, 0o755);
 
 console.log(`Prepared universal CLI binary at ${universalBinary}`);
-console.log(`Prepared universal MCP adapter at ${bundledMcpBinary}`);
+console.log(`Prepared universal MCP adapter at ${universalMcpBinary}`);
