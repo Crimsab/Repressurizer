@@ -102,7 +102,8 @@ jobs:
   linux:
     name: Linux AppImage, Debian package, and CLI
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    # Slow apt mirrors alone can add more than 10 minutes.
+    timeout-minutes: 75
     needs: preflight
 
     steps:
@@ -192,7 +193,9 @@ jobs:
   macos:
     name: macOS universal DMG and updater
     runs-on: macos-15-intel
-    timeout-minutes: 60
+    # A cold universal build plus the cache upload can exceed 45 minutes on Intel runners.
+    # Cancelling during the upload loses the cache, so the next run would start cold again.
+    timeout-minutes: 120
     needs: preflight
 
     steps:
