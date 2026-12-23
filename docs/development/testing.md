@@ -24,7 +24,7 @@ git diff --exit-code -- docs/localization.md
 These tests use Node's built-in test runner (Node 22 or newer), require no package installation, and do not call GitHub or change remote state:
 
 ```bash
-node --test scripts/verify-release-ci.test.mjs
+node --test scripts/verify-release-ci.test.mjs scripts/retry-unassigned-run.test.mjs
 ```
 
 They cover trusted main push/manual runs, rejection of fork/PR/other-commit runs, the most recent validation taking precedence, failure and cancellation states, input validation, API errors, and bounded waiting. They do not prove that GitHub Actions currently has permission to run or publish.

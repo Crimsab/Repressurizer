@@ -202,8 +202,9 @@ jobs:
 
   macos:
     name: macOS universal DMG and updater
-    # The repository variable MACOS_RUNNER moves the job to another pool without a commit when GitHub has no capacity.
-    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
+    # Even attempts use the ARM pool, so a retry does not wait for the same missing capacity.
+    # The repository variable MACOS_RUNNER forces one pool without a commit.
+    runs-on: ${{ vars.MACOS_RUNNER || (contains(fromJSON('["2","4","6"]'), github.run_attempt) && 'macos-15' || 'macos-15-intel') }}
     # A cold universal build plus the cache upload can exceed 45 minutes on Intel runners.
     # Cancelling during the upload loses the cache, so the next run would start cold again.
     timeout-minutes: 120

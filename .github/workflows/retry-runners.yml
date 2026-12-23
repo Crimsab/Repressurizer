@@ -1,0 +1,42 @@
+name: Retry missing runners
+
+# GitHub cancels a job that no hosted machine picks up within about 15 minutes. This restarts only those jobs.
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - Release
+    types:
+      - completed
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+concurrency:
+  group: retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Retry jobs that never got a runner
+    if: ${{ github.event.workflow_run.conclusion != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      # workflow_run always checks out the default branch, never the code of the pull request.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: init.defaultBranch
+          GIT_CONFIG_VALUE_0: main
+
+      - name: Follow the run until it has a real result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node scripts/retry-unassigned-run.mjs
