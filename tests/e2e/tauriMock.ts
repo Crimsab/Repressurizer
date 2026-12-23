@@ -959,6 +959,228 @@ export async function installTauriMock(page: Page) {
           }
           case "fetch_hltb":
             return { main_story: 12, main_extra: 18, completionist: 30 };
+          case "run_hours_categorizer": {
+            const games = (args?.games ?? []) as Array<{
+              appid: number;
+              playtime_forever?: number;
+            }>;
+            const config = (args?.config ?? {}) as {
+              prefix?: string;
+              rules?: Array<{ name: string; min_hours: number; max_hours: number }>;
+            };
+            const assignments: Record<string, number[]> = {};
+            let gamesCategorized = 0;
+            for (const game of games) {
+              const hours = (game.playtime_forever ?? 0) / 60;
+              const matched = (config.rules ?? []).find(
+                (rule) => hours >= rule.min_hours && (rule.max_hours === 0 || hours < rule.max_hours),
+              );
+              if (!matched) continue;
+              const name = `${config.prefix ?? ""}${matched.name}`;
+              assignments[name] = [...(assignments[name] ?? []), game.appid];
+              gamesCategorized += 1;
+            }
+            return { assignments, games_processed: games.length, games_categorized: gamesCategorized };
+          }
+          case "run_genre_categorizer": {
+            const gameDetails = (args?.gameDetails ?? []) as Array<{
+              app_id: number;
+              genres?: string[];
+            }>;
+            const config = (args?.config ?? {}) as {
+              prefix?: string;
+              max_categories?: number;
+              ignored_genres?: string[];
+            };
+            const ignored = new Set((config.ignored_genres ?? []).map((item) => item.toLowerCase()));
+            const assignments: Record<string, number[]> = {};
+            let gamesCategorized = 0;
+            for (const detail of gameDetails) {
+              let added = 0;
+              for (const genre of detail.genres ?? []) {
+                if (ignored.has(genre.toLowerCase())) continue;
+                if (config.max_categories && added >= config.max_categories) break;
+                const name = `${config.prefix ?? ""}${genre}`;
+                assignments[name] = [...(assignments[name] ?? []), detail.app_id];
+                added += 1;
+              }
+              if (added > 0) gamesCategorized += 1;
+            }
+            return { assignments, games_processed: gameDetails.length, games_categorized: gamesCategorized };
+          }
+          case "run_tags_categorizer": {
+            const gameDetails = (args?.gameDetails ?? []) as Array<{
+              app_id: number;
+              tags?: string[];
+            }>;
+            const config = (args?.config ?? {}) as {
+              prefix?: string;
+              max_tags?: number;
+              included_tags?: string[];
+            };
+            const included = new Set((config.included_tags ?? []).map((item) => item.toLowerCase()));
+            const assignments: Record<string, number[]> = {};
+            let gamesCategorized = 0;
+            for (const detail of gameDetails) {
+              let added = 0;
+              for (const tag of detail.tags ?? []) {
+                if (included.size > 0 && !included.has(tag.toLowerCase())) continue;
+                if (config.max_tags && config.max_tags > 0 && added >= config.max_tags) break;
+                const name = `${config.prefix ?? ""}${tag}`;
+                assignments[name] = [...(assignments[name] ?? []), detail.app_id];
+                added += 1;
+              }
+              if (added > 0) gamesCategorized += 1;
+            }
+            return { assignments, games_processed: gameDetails.length, games_categorized: gamesCategorized };
+          }
+          case "run_year_categorizer": {
+            const gameDetails = (args?.gameDetails ?? []) as Array<{
+              app_id: number;
+              release_date?: string | null;
+              store_release_date?: string | null;
+              store_release_date_fetched_at?: number | null;
+            }>;
+            const config = (args?.config ?? {}) as {
+              prefix?: string;
+              grouping?: "None" | "HalfDecade" | "Decade";
+              include_unknown?: boolean;
+              unknown_text?: string;
+            };
+            const assignments: Record<string, number[]> = {};
+            let gamesCategorized = 0;
+            for (const detail of gameDetails) {
+              const rawDate = detail.store_release_date?.trim()
+                ? detail.store_release_date
+                : detail.store_release_date_fetched_at != null
+                  ? detail.release_date
+                  : null;
+              const year = rawDate
+                ?.split(/\D+/)
+                .map(Number)
+                .find((value) => value >= 1970 && value <= 2100);
+              let label: string | null = null;
+              if (year != null) {
+                if (config.grouping === "HalfDecade") {
+                  const start = year - (year % 5);
+                  label = `${start}-${start + 4}`;
+                } else if (config.grouping === "Decade") {
+                  const start = year - (year % 10);
+                  label = `${start}-${start + 9}`;
+                } else {
+                  label = String(year);
+                }
+              } else if (config.include_unknown) {
+                label = config.unknown_text || "Unknown";
+              }
+              if (!label) continue;
+              const name = `${config.prefix ?? ""}${label}`;
+              assignments[name] = [...(assignments[name] ?? []), detail.app_id];
+              gamesCategorized += 1;
+            }
+            return { assignments, games_processed: gameDetails.length, games_categorized: gamesCategorized };
+          }
+          case "run_score_categorizer": {
+            const gameDetails = (args?.gameDetails ?? []) as Array<{
+              app_id: number;
+              metacritic_score?: number | null;
+            }>;
+            const rules = [
+              { name: "Must-Play", min: 90, max: 100 },
+              { name: "Great", min: 75, max: 89 },
+              { name: "Good", min: 60, max: 74 },
+              { name: "Mixed", min: 40, max: 59 },
+              { name: "Poor", min: 0, max: 39 },
+            ];
+            const assignments: Record<string, number[]> = {};
+            let gamesCategorized = 0;
+            for (const detail of gameDetails) {
+              if (detail.metacritic_score == null) continue;
+              const matched = rules.find(
+                (rule) => detail.metacritic_score! >= rule.min && detail.metacritic_score! <= rule.max,
+              );
+              if (!matched) continue;
+              assignments[matched.name] = [...(assignments[matched.name] ?? []), detail.app_id];
+              gamesCategorized += 1;
+            }
+            return { assignments, games_processed: gameDetails.length, games_categorized: gamesCategorized };
+          }
+          case "run_devpub_categorizer": {
+            const gameDetails = (args?.gameDetails ?? []) as Array<{
+              app_id: number;
+              developers?: string[];
+              publishers?: string[];
+            }>;
+            const config = (args?.config ?? {}) as {
+              prefix?: string;
+              include_developers?: boolean;
+              include_publishers?: boolean;
+              selected?: string[];
+              min_games?: number;
+            };
+            const selected = new Set((config.selected ?? []).map((item) => item.trim().toLowerCase()).filter(Boolean));
+            const perGame = gameDetails.map((detail) => {
+              const seen = new Set<string>();
+              const values: string[] = [];
+              const add = (value: string) => {
+                const clean = value.trim();
+                if (!clean || seen.has(clean)) return;
+                seen.add(clean);
+                values.push(clean);
+              };
+              if (config.include_developers !== false) (detail.developers ?? []).forEach(add);
+              if (config.include_publishers !== false) (detail.publishers ?? []).forEach(add);
+              return { appId: detail.app_id, names: values };
+            });
+            const counts = new Map<string, number>();
+            for (const item of perGame) {
+              for (const name of item.names) counts.set(name, (counts.get(name) ?? 0) + 1);
+            }
+            const assignments: Record<string, number[]> = {};
+            let gamesCategorized = 0;
+            for (const item of perGame) {
+              let added = false;
+              for (const rawName of item.names) {
+                if (selected.size > 0 && !selected.has(rawName.toLowerCase())) continue;
+                if (config.min_games && (counts.get(rawName) ?? 0) < config.min_games) continue;
+                const name = `${config.prefix ?? ""}${rawName}`;
+                assignments[name] = [...(assignments[name] ?? []), item.appId];
+                added = true;
+              }
+              if (added) gamesCategorized += 1;
+            }
+            return { assignments, games_processed: gameDetails.length, games_categorized: gamesCategorized };
+          }
+          case "run_platform_categorizer": {
+            const gameDetails = (args?.gameDetails ?? []) as Array<{
+              app_id: number;
+              platforms?: { windows?: boolean; mac?: boolean; linux?: boolean };
+            }>;
+            const config = (args?.config ?? {}) as {
+              prefix?: string;
+              include_windows?: boolean;
+              include_mac?: boolean;
+              include_linux?: boolean;
+            };
+            const assignments: Record<string, number[]> = {};
+            let gamesCategorized = 0;
+            for (const detail of gameDetails) {
+              let added = false;
+              const entries: Array<[string, boolean]> = [
+                ["Windows", config.include_windows !== false && Boolean(detail.platforms?.windows)],
+                ["macOS", config.include_mac !== false && Boolean(detail.platforms?.mac)],
+                ["Linux", config.include_linux !== false && Boolean(detail.platforms?.linux)],
+              ];
+              for (const [label, supported] of entries) {
+                if (!supported) continue;
+                const name = `${config.prefix ?? ""}${label}`;
+                assignments[name] = [...(assignments[name] ?? []), detail.app_id];
+                added = true;
+              }
+              if (added) gamesCategorized += 1;
+            }
+            return { assignments, games_processed: gameDetails.length, games_categorized: gamesCategorized };
+          }
           case "run_name_categorizer": {
             const games = (args?.games ?? []) as Array<{
               appid: number;

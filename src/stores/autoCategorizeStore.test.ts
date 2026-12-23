@@ -25,6 +25,7 @@ describe("normalizeLoadedState", () => {
     });
 
     expect(normalized.lastStep).toBe("choose");
+    expect(normalized.lastPreviewKind).toBe("single");
     expect(normalized.lastResult).toBeNull();
     expect(normalized.presets).toHaveLength(1);
   });
@@ -33,6 +34,7 @@ describe("normalizeLoadedState", () => {
     const normalized = normalizeLoadedState({
       resultScopeVersion: 2,
       lastStep: "preview",
+      lastPreviewKind: "batch",
       lastResult: {
         assignments: { "(FLAGS) LAN Co-op": [] },
         games_processed: 1,
@@ -43,6 +45,7 @@ describe("normalizeLoadedState", () => {
     });
 
     expect(normalized.lastStep).toBe("choose");
+    expect(normalized.lastPreviewKind).toBe("single");
     expect(normalized.lastResult).toBeNull();
   });
 
@@ -57,10 +60,55 @@ describe("normalizeLoadedState", () => {
     const normalized = normalizeLoadedState({
       resultScopeVersion: AUTO_CATEGORIZE_RESULT_SCOPE_VERSION,
       lastStep: "preview",
+      lastPreviewKind: "batch",
       lastResult,
     });
 
     expect(normalized.lastStep).toBe("preview");
+    expect(normalized.lastPreviewKind).toBe("batch");
     expect(normalized.lastResult).toEqual(lastResult);
+  });
+
+  it("defaults lastPreviewKind to single when omitted on current previews", () => {
+    const normalized = normalizeLoadedState({
+      resultScopeVersion: AUTO_CATEGORIZE_RESULT_SCOPE_VERSION,
+      lastStep: "preview",
+      lastResult: {
+        assignments: { "(Name) H": [1145360] },
+        games_processed: 1,
+        games_categorized: 1,
+      },
+    });
+
+    expect(normalized.lastPreviewKind).toBe("single");
+  });
+
+  it("normalizes selectedBuiltIns and preset enabled flags", () => {
+    const normalized = normalizeLoadedState({
+      selectedBuiltIns: ["language", "name", "language", "custom" as never, "unknown" as never],
+      presets: [
+        {
+          id: "disabled-preset",
+          name: "Disabled",
+          type: "name",
+          config: {},
+          createdAt: 1,
+          updatedAt: 1,
+          enabled: false,
+        },
+        {
+          id: "default-enabled",
+          name: "Default Enabled",
+          type: "hours",
+          config: {},
+          createdAt: 2,
+          updatedAt: 2,
+        },
+      ],
+    });
+
+    expect(normalized.selectedBuiltIns).toEqual(["name", "language"]);
+    expect(normalized.presets[0].enabled).toBe(false);
+    expect(normalized.presets[1].enabled).toBeUndefined();
   });
 });

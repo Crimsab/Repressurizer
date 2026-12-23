@@ -110,9 +110,29 @@ tokens, cookies, and local paths.
 
 Give a rule a name in the configuration step and press **Save**. Saved AutoCats
 survive app restarts and remember whether they target Steam collections or the
-Diary, including the selected Kanban action/column. From the chooser, **Run
-all** (or **Run cached**) reruns the saved sequence after a Steam metadata
-refresh; review the combined preview before applying it.
+Diary, including the selected Kanban action/column.
+
+## Run all rules in sequence
+
+The **Saved AutoCats** panel stays visible at the top of the AutoCat chooser
+even before you save any rule. From there you can run multiple rules in one
+combined preview:
+
+- Check any combination of saved rules and built-in Steam collection rules, or
+  click **Select all** to queue every built-in rule at once.
+- Toggle a saved rule off to skip it temporarily without deleting it.
+- Click **Run all** to fetch missing metadata if needed and evaluate the
+  selected rules sequentially, **Run cached** to use only cached data, or
+  **Smart Sync (Uncategorized)** to limit the run to games without a category.
+- Click **Back** from the combined preview to return directly to the chooser.
+
+Selections persist between runs. Saved rules are scoped to the active
+destination, so switching to **Diary / Kanban** runs only enabled Diary presets
+and ignores built-in Steam collection checkboxes. If **Size on disk** is part
+of a multi-rule built-in batch and no Steam libraries are found, that step is
+skipped with a notice in the preview.
+
+![AutoCat chooser with built-in and saved rules selected for Run all](../assets/screenshots/autocat-run-all.png)
 
 ![AutoCat preview](../assets/autocat.png)
 

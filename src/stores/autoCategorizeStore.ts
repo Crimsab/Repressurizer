@@ -35,7 +35,24 @@ export type CategorizerType =
   | "platform"
   | "name"
   | "custom";
+export type BuiltInCategorizerType = Exclude<CategorizerType, "custom">;
+export const BUILTIN_CATEGORIZER_TYPES: readonly BuiltInCategorizerType[] = [
+  "name",
+  "genre",
+  "year",
+  "rating",
+  "score",
+  "tags",
+  "flags",
+  "hltb",
+  "disk",
+  "hours",
+  "platform",
+  "devpub",
+  "language",
+];
 export type PersistStep = "choose" | "configure" | "preview" | "done";
+export type PersistPreviewKind = "single" | "batch";
 export type AutoCategorizePresetTarget = "collections" | "diary";
 export type AutoCategorizeDiaryAction = "existingColumn" | "newColumn" | "autoColumns";
 export const AUTO_CATEGORIZE_RESULT_SCOPE_VERSION = 3;
@@ -76,6 +93,8 @@ export interface AutoCategorizePreset {
   diaryAutoColumnLimit?: number;
   diaryAutoColumnReuse?: boolean;
   diaryMoveMatches?: boolean;
+  /** Whether this saved preset is included in batch runs; omitted means enabled. */
+  enabled?: boolean;
   communityPack?: { packId: string; version: string; author: string; ruleId: string; sourceChecksum: string; linked: boolean };
 }
 
@@ -83,6 +102,7 @@ interface AutoCategorizeState {
   resultScopeVersion: number;
   lastType: CategorizerType;
   lastStep: PersistStep;
+  lastPreviewKind: PersistPreviewKind;
   diskConfig: DiskConfig;
   hoursConfig: HoursConfig;
   genreConfig: GenreConfig;
@@ -96,6 +116,7 @@ interface AutoCategorizeState {
   ratingConfig: SteamRatingConfig;
   customConfig: CustomAutoCatConfigV1;
   presets: AutoCategorizePreset[];
+  selectedBuiltIns: BuiltInCategorizerType[];
   lastResult: CategorizeResult | null;
   set: (patch: Partial<Omit<AutoCategorizeState, "set">>) => void;
 }
@@ -175,6 +196,7 @@ const defaults: Omit<AutoCategorizeState, "set"> = {
   resultScopeVersion: AUTO_CATEGORIZE_RESULT_SCOPE_VERSION,
   lastType: "hours",
   lastStep: "choose",
+  lastPreviewKind: "single",
   diskConfig: DEFAULT_DISK_CONFIG,
   hoursConfig: DEFAULT_HOURS_CONFIG,
   genreConfig: DEFAULT_GENRE_CONFIG,
@@ -188,6 +210,7 @@ const defaults: Omit<AutoCategorizeState, "set"> = {
   ratingConfig: DEFAULT_STEAM_RATING_CONFIG,
   customConfig: cloneDefaultCustomConfig(),
   presets: [],
+  selectedBuiltIns: [],
   lastResult: null,
 };
 
@@ -212,12 +235,20 @@ export function normalizeLoadedState(
     resultScopeVersion: AUTO_CATEGORIZE_RESULT_SCOPE_VERSION,
     lastType,
     lastStep: discardLegacyResult ? "choose" : (raw.lastStep ?? defaults.lastStep),
+    lastPreviewKind: discardLegacyResult ? "single" : (raw.lastPreviewKind === "batch" ? "batch" : "single"),
     lastResult: discardLegacyResult ? null : (raw.lastResult ?? null),
     customConfig: normalizeCustomAutoCatConfig(raw.customConfig),
     presets: Array.isArray(raw.presets)
       ? raw.presets.map(normalizePreset).filter((preset): preset is AutoCategorizePreset => !!preset)
       : [],
+    selectedBuiltIns: normalizeSelectedBuiltIns(raw.selectedBuiltIns),
   };
+}
+
+function normalizeSelectedBuiltIns(raw: unknown): BuiltInCategorizerType[] {
+  if (!Array.isArray(raw)) return [];
+  const selected = new Set(raw.filter(isBuiltInCategorizerType));
+  return BUILTIN_CATEGORIZER_TYPES.filter((item) => selected.has(item));
 }
 
 function normalizePreset(raw: unknown): AutoCategorizePreset | null {
@@ -241,8 +272,13 @@ function normalizePreset(raw: unknown): AutoCategorizePreset | null {
     diaryAutoColumnLimit: Number.isFinite(Number(preset.diaryAutoColumnLimit)) ? Math.min(12, Math.max(1, Math.floor(Number(preset.diaryAutoColumnLimit)))) : undefined,
     diaryAutoColumnReuse: typeof preset.diaryAutoColumnReuse === "boolean" ? preset.diaryAutoColumnReuse : undefined,
     diaryMoveMatches: typeof preset.diaryMoveMatches === "boolean" ? preset.diaryMoveMatches : undefined,
+    enabled: typeof preset.enabled === "boolean" ? preset.enabled : undefined,
     communityPack: preset.communityPack && typeof preset.communityPack.packId === "string" ? structuredClone(preset.communityPack) : undefined,
   };
+}
+
+export function isBuiltInCategorizerType(value: unknown): value is BuiltInCategorizerType {
+  return typeof value === "string" && (BUILTIN_CATEGORIZER_TYPES as readonly string[]).includes(value);
 }
 
 function isCategorizerType(value: unknown): value is CategorizerType {

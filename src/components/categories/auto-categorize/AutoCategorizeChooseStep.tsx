@@ -36,10 +36,15 @@ import { HLTB_MAX_FAILS, useHltbIgnoredStore } from "../../../stores/hltbIgnored
 import { isSteamDetailId, planDetailRefresh } from "../../../lib/detailsCache";
 import { storeReleaseDateNeedsRefresh } from "../../../lib/releaseDates";
 import { steamRatingIdsNeedingFetch } from "../../../lib/steamRatings";
-import type { AutoCategorizePreset } from "../../../stores/autoCategorizeStore";
+import {
+  BUILTIN_CATEGORIZER_TYPES,
+  type AutoCategorizePreset,
+  type BuiltInCategorizerType,
+} from "../../../stores/autoCategorizeStore";
 import { useT, type TranslationKey } from "../../../lib/i18n";
 import {
   categorizerRequirement,
+  isPresetEnabled,
   type CategorizerRequirement,
   type CategorizerType,
 } from "./autoCategorizeModel";
@@ -81,22 +86,32 @@ export function categorizerLabel(type: CategorizerType, t: ReturnType<typeof use
 
 export function ChooseStep({
   presets,
+  selectedBuiltIns = [],
   diaryMode = false,
   onChoose,
   onRunPresets,
   onRunPresetsCachedOnly,
   onSmartSyncUncategorized,
+  onTogglePreset,
+  onToggleBuiltIn,
+  onSelectAllBuiltIns,
+  onClearBuiltIns,
   onLoadPreset,
   onDeletePreset,
   onMovePreset,
   error,
 }: {
   presets: AutoCategorizePreset[];
+  selectedBuiltIns?: BuiltInCategorizerType[];
   diaryMode?: boolean;
   onChoose: (t: CategorizerType) => void;
   onRunPresets: () => void;
   onRunPresetsCachedOnly: () => void;
   onSmartSyncUncategorized: () => void;
+  onTogglePreset: (id: string) => void;
+  onToggleBuiltIn: (type: BuiltInCategorizerType) => void;
+  onSelectAllBuiltIns: () => void;
+  onClearBuiltIns: () => void;
   onLoadPreset: (preset: AutoCategorizePreset) => void;
   onDeletePreset: (id: string) => void;
   onMovePreset: (id: string, direction: -1 | 1) => void;
@@ -123,6 +138,16 @@ export function ChooseStep({
   const storeCountryCode = useSettingsStore((s) => s.storeCountryCode);
   const [cacheNotice, setCacheNotice] = useState("");
   const gameIds = useMemo(() => Object.keys(games).map(Number), [games]);
+  const selectedBuiltInSet = useMemo(
+    () => new Set<BuiltInCategorizerType>(diaryMode ? [] : selectedBuiltIns),
+    [diaryMode, selectedBuiltIns]
+  );
+  const enabledPresetCount = useMemo(
+    () => presets.filter(isPresetEnabled).length,
+    [presets]
+  );
+  const builtInCount = selectedBuiltInSet.size;
+  const queuedCount = enabledPresetCount + builtInCount;
   const detailGameIds = useMemo(() => gameIds.filter(isSteamDetailId), [gameIds]);
   const ignoredHltbSet = useMemo(
     () =>
@@ -305,17 +330,29 @@ export function ChooseStep({
         </div>
       )}
 
-      {presets.length > 0 && (
-        <div className="mb-4 rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg p-3">
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-repressurizer-text-faint">
+      <div
+        data-testid="autocat-batch-panel"
+        className="mb-4 rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg p-3"
+      >
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+            <h3 className="text-xs font-medium text-repressurizer-text-muted">
               {t("auto.presets.saved")}
-            </p>
-            <div className="flex flex-wrap shrink-0 items-center gap-2">
+            </h3>
+            {builtInCount > 0 && (
+              <span className="text-xs text-repressurizer-text-faint tabular-nums">
+                {enabledPresetCount > 0
+                  ? t("auto.batch.summary", { saved: enabledPresetCount, builtIn: builtInCount })
+                  : t("auto.batch.builtInCount", { count: builtInCount })}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {!diaryMode && (
               <button
                 type="button"
                 onClick={onSmartSyncUncategorized}
-                disabled={uncategorizedCount === 0}
+                disabled={queuedCount === 0 || uncategorizedCount === 0}
                 className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-repressurizer-accent/35 bg-repressurizer-accent/10 px-2.5 py-1 text-[11px] font-medium text-repressurizer-accent transition-colors hover:bg-repressurizer-accent/20 disabled:opacity-40"
               >
                 <Sparkle size={12} weight="duotone" />
@@ -324,108 +361,226 @@ export function ChooseStep({
                   {uncategorizedCount}
                 </span>
               </button>
-              <button
-                type="button"
-                onClick={onRunPresetsCachedOnly}
-                className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-repressurizer-border bg-repressurizer-surface px-2.5 py-1 text-[11px] font-medium text-repressurizer-text-muted transition-colors hover:border-repressurizer-accent hover:text-repressurizer-accent"
-              >
-                <CopySimple size={12} weight="duotone" />
-                {t("auto.presets.runCached")}
-              </button>
-              <button
-                type="button"
-                onClick={onRunPresets}
-                className="btn-press inline-flex items-center gap-1.5 rounded-lg bg-repressurizer-accent/15 px-2.5 py-1 text-[11px] font-medium text-repressurizer-accent transition-colors hover:bg-repressurizer-accent/25"
-              >
-                <Playlist size={12} weight="duotone" />
-                {t("auto.presets.runAll")}
+            )}
+            <button
+              type="button"
+              onClick={onRunPresetsCachedOnly}
+              disabled={queuedCount === 0}
+              className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-repressurizer-border bg-repressurizer-surface px-2.5 py-1 text-[11px] font-medium text-repressurizer-text-muted transition-colors hover:border-repressurizer-accent hover:text-repressurizer-accent disabled:opacity-40"
+            >
+              <CopySimple size={12} weight="duotone" />
+              {t("auto.presets.runCached")}
+            </button>
+            <button
+              type="button"
+              onClick={onRunPresets}
+              disabled={queuedCount === 0}
+              className="btn-press inline-flex items-center gap-1.5 rounded-lg bg-repressurizer-accent/15 px-2.5 py-1 text-[11px] font-medium text-repressurizer-accent transition-colors hover:bg-repressurizer-accent/25 disabled:opacity-40"
+            >
+              <Playlist size={12} weight="duotone" />
+              {t("auto.presets.runAll")}
+              {queuedCount > 0 && (
                 <span className="font-mono text-[10px] tabular-nums text-repressurizer-accent/70">
-                  {presets.length}
+                  {queuedCount}
                 </span>
-              </button>
-            </div>
-          </div>
-          <div className="space-y-1">
-            {presets.map((preset, index) => (
-              <div
-                key={preset.id}
-                data-testid={`autocat-preset-${preset.id}`}
-                className="flex items-center gap-2 rounded-lg border border-repressurizer-border-subtle bg-repressurizer-surface px-2 py-2"
-              >
-                <button
-                  type="button"
-                  onClick={() => onLoadPreset(preset)}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <span className="block truncate text-sm font-medium text-repressurizer-text">
-                    {preset.name}
-                  </span>
-                  <span className="mt-0.5 block truncate text-[11px] text-repressurizer-text-faint">
-                    {categorizerLabel(preset.type, t)} · {preset.target === "diary" ? t("auto.destination.diary") : t("auto.destination.collections")}
-                    {preset.target === "diary" && preset.diaryColumn ? ` · ${preset.diaryColumn}` : ""}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onMovePreset(preset.id, -1)}
-                  disabled={index === 0}
-                  className="btn-press flex h-7 w-7 items-center justify-center rounded-lg text-repressurizer-text-faint hover:bg-repressurizer-surface-hover hover:text-repressurizer-text disabled:opacity-30"
-                  title={t("auto.moveUp")}
-                  aria-label={t("auto.moveUp")}
-                >
-                  <ArrowUp size={13} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onMovePreset(preset.id, 1)}
-                  disabled={index === presets.length - 1}
-                  className="btn-press flex h-7 w-7 items-center justify-center rounded-lg text-repressurizer-text-faint hover:bg-repressurizer-surface-hover hover:text-repressurizer-text disabled:opacity-30"
-                  title={t("auto.moveDown")}
-                  aria-label={t("auto.moveDown")}
-                >
-                  <ArrowDown size={13} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDeletePreset(preset.id)}
-                  className="btn-press flex h-7 w-7 items-center justify-center rounded-lg text-repressurizer-danger/70 hover:bg-repressurizer-danger/10 hover:text-repressurizer-danger"
-                  title={t("auto.delete")}
-                  aria-label={t("auto.delete")}
-                >
-                  <Trash size={13} />
-                </button>
-              </div>
-            ))}
+              )}
+            </button>
           </div>
         </div>
-      )}
+        {presets.length > 0 ? (
+          <div className="space-y-1">
+            {presets.map((preset, index) => {
+              const enabled = isPresetEnabled(preset);
+              const toggleId = `autocat-preset-toggle-${preset.id}`;
+              return (
+                <div
+                  key={preset.id}
+                  data-testid={`autocat-preset-${preset.id}`}
+                  className="flex items-center gap-2 rounded-lg border border-repressurizer-border-subtle bg-repressurizer-surface px-2 py-2"
+                >
+                  <label
+                    htmlFor={toggleId}
+                    className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-repressurizer-surface-hover"
+                  >
+                    <input
+                      id={toggleId}
+                      data-testid={`autocat-preset-check-${preset.id}`}
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={() => onTogglePreset(preset.id)}
+                      aria-label={t("auto.batch.toggleRule", { name: preset.name })}
+                      className="focus-ring h-4 w-4 rounded border-repressurizer-border accent-repressurizer-accent"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => onLoadPreset(preset)}
+                    className={`min-w-0 flex-1 text-left transition-opacity ${enabled ? "" : "opacity-60"}`}
+                  >
+                    <span className="block truncate text-sm font-medium text-repressurizer-text">
+                      {preset.name}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[11px] text-repressurizer-text-faint">
+                      {categorizerLabel(preset.type, t)} · {preset.target === "diary" ? t("auto.destination.diary") : t("auto.destination.collections")}
+                      {preset.target === "diary" && preset.diaryColumn ? ` · ${preset.diaryColumn}` : ""}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onMovePreset(preset.id, -1)}
+                    disabled={index === 0}
+                    className="btn-press flex h-7 w-7 items-center justify-center rounded-lg text-repressurizer-text-faint hover:bg-repressurizer-surface-hover hover:text-repressurizer-text disabled:opacity-30"
+                    title={t("auto.moveUp")}
+                    aria-label={t("auto.moveUp")}
+                  >
+                    <ArrowUp size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onMovePreset(preset.id, 1)}
+                    disabled={index === presets.length - 1}
+                    className="btn-press flex h-7 w-7 items-center justify-center rounded-lg text-repressurizer-text-faint hover:bg-repressurizer-surface-hover hover:text-repressurizer-text disabled:opacity-30"
+                    title={t("auto.moveDown")}
+                    aria-label={t("auto.moveDown")}
+                  >
+                    <ArrowDown size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeletePreset(preset.id)}
+                    className="btn-press flex h-7 w-7 items-center justify-center rounded-lg text-repressurizer-danger/70 hover:bg-repressurizer-danger/10 hover:text-repressurizer-danger"
+                    title={t("auto.delete")}
+                    aria-label={t("auto.delete")}
+                  >
+                    <Trash size={13} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-repressurizer-border-subtle bg-repressurizer-surface px-3 py-2.5">
+            <p className="text-xs text-repressurizer-text-muted">
+              {diaryMode ? t("auto.presets.emptyDiary") : t("auto.presets.empty")}
+            </p>
+            {!diaryMode && builtInCount === 0 && (
+              <button
+                type="button"
+                data-testid="autocat-select-all-empty"
+                onClick={onSelectAllBuiltIns}
+                className="btn-press shrink-0 rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1 text-xs font-medium text-repressurizer-text-muted transition-colors hover:border-repressurizer-accent hover:text-repressurizer-accent"
+              >
+                {t("auto.batch.selectAllBuiltIn")}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
 
-      <p className="mb-2 text-sm text-repressurizer-text-muted">{diaryMode ? t("auto.diary.chooseSourceDesc") : t("auto.choose.desc")}</p>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-repressurizer-text-muted">
+          {diaryMode ? t("auto.diary.chooseSourceDesc") : t("auto.choose.desc")}
+        </p>
+        {!diaryMode && (
+          <div className="flex items-center gap-2">
+            {builtInCount < BUILTIN_CATEGORIZER_TYPES.length && (
+              <button
+                type="button"
+                data-testid="autocat-select-all-builtins"
+                onClick={onSelectAllBuiltIns}
+                className="btn-press rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1 text-xs font-medium text-repressurizer-text-muted transition-colors hover:border-repressurizer-accent hover:text-repressurizer-accent"
+              >
+                {t("auto.batch.selectAll")}
+              </button>
+            )}
+            {builtInCount > 0 && (
+              <button
+                type="button"
+                data-testid="autocat-clear-builtins"
+                onClick={onClearBuiltIns}
+                className="btn-press rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2.5 py-1 text-xs font-medium text-repressurizer-text-muted transition-colors hover:text-white hover:bg-repressurizer-surface-hover"
+              >
+                {t("auto.batch.clearSelection")}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       {CATEGORIZERS.map((c) => {
         const Icon = c.icon;
         const label = t(c.labelKey);
         const description = t(c.descriptionKey);
         const requirement = categorizerRequirement(c.value);
-        return (
-          <button
-            key={c.value}
-            onClick={() => onChoose(c.value)}
-            className="btn-press group flex w-full items-center gap-3 rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg px-3.5 py-2.5 text-left transition-[border-color,background-color,box-shadow] hover:border-repressurizer-accent/55 hover:bg-repressurizer-accent/[0.05] hover:shadow-pop-sm"
-          >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-repressurizer-accent/20 bg-repressurizer-accent/10 text-repressurizer-accent transition-colors group-hover:border-repressurizer-accent/40">
-              <Icon size={17} weight="duotone" />
-            </span>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-white">{label}</p>
-              <p className="mt-0.5 text-xs leading-relaxed text-repressurizer-text-faint">{description}</p>
-            </div>
-            {requirement && (
-              <span className="shrink-0 rounded-md border border-repressurizer-border-subtle bg-repressurizer-surface px-2 py-0.5 text-[10px] font-medium text-repressurizer-text-muted">
-                {t(REQUIREMENT_LABELS[requirement])}
+        if (diaryMode || c.value === "custom") {
+          return (
+            <button
+              key={c.value}
+              type="button"
+              onClick={() => onChoose(c.value)}
+              className="btn-press group flex w-full items-center gap-3 rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg px-3.5 py-2.5 text-left transition-[border-color,background-color,box-shadow] hover:border-repressurizer-accent/55 hover:bg-repressurizer-accent/[0.05] hover:shadow-pop-sm"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-repressurizer-accent/20 bg-repressurizer-accent/10 text-repressurizer-accent transition-colors group-hover:border-repressurizer-accent/40">
+                <Icon size={17} weight="duotone" />
               </span>
-            )}
-            <ArrowRight size={16} className="shrink-0 text-repressurizer-text-faint transition-colors group-hover:text-repressurizer-accent" />
-          </button>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-white">{label}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-repressurizer-text-faint">{description}</p>
+              </div>
+              {requirement && (
+                <span className="shrink-0 rounded-md border border-repressurizer-border-subtle bg-repressurizer-surface px-2 py-0.5 text-[10px] font-medium text-repressurizer-text-muted">
+                  {t(REQUIREMENT_LABELS[requirement])}
+                </span>
+              )}
+              <ArrowRight size={16} className="shrink-0 text-repressurizer-text-faint transition-colors group-hover:text-repressurizer-accent" />
+            </button>
+          );
+        }
+        const builtInType = c.value;
+        const isSelected = selectedBuiltInSet.has(builtInType);
+        const checkboxId = `autocat-builtin-toggle-${builtInType}`;
+        return (
+          <div
+            key={builtInType}
+            className={`flex w-full items-center rounded-xl border transition-[border-color,background-color,box-shadow] hover:border-repressurizer-accent/55 hover:bg-repressurizer-accent/[0.05] hover:shadow-pop-sm ${
+              isSelected
+                ? "border-repressurizer-accent/45 bg-repressurizer-accent/[0.04]"
+                : "border-repressurizer-border-subtle bg-repressurizer-bg"
+            }`}
+          >
+            <label
+              htmlFor={checkboxId}
+              className="flex min-h-10 min-w-10 shrink-0 cursor-pointer items-center justify-center pl-2.5"
+            >
+              <input
+                id={checkboxId}
+                data-testid={`autocat-builtin-check-${builtInType}`}
+                type="checkbox"
+                checked={isSelected}
+                onChange={() => onToggleBuiltIn(builtInType)}
+                aria-label={t("auto.batch.toggleRule", { name: label })}
+                className="focus-ring h-4 w-4 rounded border-repressurizer-border accent-repressurizer-accent"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => onChoose(builtInType)}
+              className="btn-press group flex min-w-0 flex-1 items-center gap-3 rounded-xl py-2.5 pr-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-repressurizer-accent"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-repressurizer-accent/20 bg-repressurizer-accent/10 text-repressurizer-accent transition-colors group-hover:border-repressurizer-accent/40">
+                <Icon size={17} weight="duotone" />
+              </span>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-white">{label}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-repressurizer-text-faint">{description}</p>
+              </div>
+              {requirement && (
+                <span className="shrink-0 rounded-md border border-repressurizer-border-subtle bg-repressurizer-surface px-2 py-0.5 text-[10px] font-medium text-repressurizer-text-muted">
+                  {t(REQUIREMENT_LABELS[requirement])}
+                </span>
+              )}
+              <ArrowRight size={16} className="shrink-0 text-repressurizer-text-faint transition-colors group-hover:text-repressurizer-accent" />
+            </button>
+          </div>
         );
       })}
     </div>
