@@ -44,14 +44,18 @@ jobs:
           set -euo pipefail
           native=false
           browser=false
+          # Assign first: a failed diff must fail this job, which makes every check run. --no-renames lists both paths of a move.
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
           while IFS= read -r file; do
             case "$file" in
+              # Crate READMEs are part of the published package, so they are not just documentation.
+              src-tauri/*|packages/*) native=true; browser=true ;;
               docs/*|*.md|mkdocs.yml|requirements-docs.txt) ;;
               src/*|tests/*|public/*|index.html) browser=true ;;
               # Anything not known to be safe runs every check.
               *) native=true; browser=true ;;
             esac
-          done < <(git diff --name-only HEAD^1 HEAD)
+          done <<< "$files"
           echo "native=$native" | tee -a "$GITHUB_OUTPUT"
           echo "browser=$browser" | tee -a "$GITHUB_OUTPUT"
 
