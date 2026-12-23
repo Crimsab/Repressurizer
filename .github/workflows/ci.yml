@@ -229,7 +229,7 @@ jobs:
     name: macOS app check
     # Pull requests lint and test the macOS code; the signed universal bundle is built on main,
     # where the release gate requires a green CI run before anything is published.
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
 
     steps:
