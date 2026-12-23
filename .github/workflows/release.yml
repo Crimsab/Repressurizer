@@ -145,13 +145,26 @@ jobs:
 
       - name: Install Linux build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libssl-dev \
+          set -euo pipefail
+          packages=(
+            libwebkit2gtk-4.1-dev
+            libayatana-appindicator3-dev
+            librsvg2-dev
+            libssl-dev
             patchelf
+          )
+          fetch() {
+            sudo timeout --kill-after=10 "$1" apt-get -o Acquire::Retries=3 update &&
+              sudo timeout --kill-after=10 "$1" apt-get -o Acquire::Retries=3 install \
+                --yes --no-install-recommends --download-only "${packages[@]}"
+          }
+          # The default mirror sometimes serves about 50 kB/s; give it two minutes, then use the main archive.
+          if ! fetch 120; then
+            echo "::warning::The default apt mirror is too slow; switching to archive.ubuntu.com"
+            sudo sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g' /etc/apt/apt-mirrors.txt
+            fetch 600
+          fi
+          sudo apt-get install --yes --no-install-recommends "${packages[@]}"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -163,18 +176,15 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: bun run build:linux:release
 
-      - name: Build Linux CLI
-        run: |
-          cargo build --manifest-path src-tauri/Cargo.toml --release --bin repressurizer-cli --bin repressurizer-mcp --features mcp-sidecar
-
       - name: Collect Linux artifacts
+        # The Tauri build already compiled the CLI and prepared the MCP adapter for the current target.
         run: |
           mkdir -p artifacts
           cp src-tauri/target/release/bundle/deb/*.deb artifacts/
           cp src-tauri/target/release/bundle/appimage/*.AppImage artifacts/
           cp src-tauri/target/release/bundle/appimage/*.AppImage.sig artifacts/
           cp src-tauri/target/release/repressurizer-cli artifacts/repressurizer-cli
-          cp src-tauri/target/release/repressurizer-mcp artifacts/repressurizer-mcp
+          cp src-tauri/binaries/repressurizer-mcp-x86_64-unknown-linux-gnu artifacts/repressurizer-mcp
           tar --create --gzip \
             --file artifacts/Repressurizer-cli-linux-x86_64.tar.gz \
             --directory artifacts repressurizer-cli repressurizer-mcp
@@ -192,11 +202,17 @@ jobs:
 
   macos:
     name: macOS universal DMG and updater
-    runs-on: macos-15-intel
+    # Even attempts use the ARM pool, so a retry does not wait for the same missing capacity.
+    # The repository variable MACOS_RUNNER forces one pool without a commit.
+    runs-on: ${{ vars.MACOS_RUNNER || (contains(fromJSON('["2","4","6"]'), github.run_attempt) && 'macos-15' || 'macos-15-intel') }}
     # A cold universal build plus the cache upload can exceed 45 minutes on Intel runners.
     # Cancelling during the upload loses the cache, so the next run would start cold again.
     timeout-minutes: 120
     needs: preflight
+    env:
+      # Must match bundle.macOS.minimumSystemVersion. Tauri sets it only for its own cargo calls, and native
+      # crates rebuild whenever it changes, which recompiled most dependencies on every build.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
 
     steps:
       - name: Checkout
@@ -259,7 +275,9 @@ jobs:
           test -s "$updater_path.sig"
           binary_path="$app_path/Contents/MacOS/repressurizer"
           test -x "$binary_path"
-          lipo "$binary_path" -verify_arch x86_64 arm64
+          for name in repressurizer repressurizer-cli repressurizer-mcp; do
+            lipo "$app_path/Contents/MacOS/$name" -verify_arch x86_64 arm64
+          done
           codesign --verify --deep --strict --verbose=2 "$app_path"
           codesign -dv --verbose=4 "$app_path" 2>&1 | grep -q '^Signature=adhoc$'
           mount_point=$(mktemp -d)
@@ -353,17 +371,15 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: bun tauri build
 
-      - name: Build Windows CLI
-        run: cargo build --manifest-path src-tauri/Cargo.toml --release --bin repressurizer-cli --bin repressurizer-mcp --features mcp-sidecar
-
       - name: Collect Windows artifacts
+        # The Tauri build already compiled the CLI and prepared the MCP adapter for the current target.
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path artifacts
           Copy-Item src-tauri\target\release\repressurizer.exe artifacts\Repressurizer-portable.exe
           Compress-Archive -Path artifacts\Repressurizer-portable.exe -DestinationPath artifacts\Repressurizer-portable-windows-x64.zip -Force
           Copy-Item src-tauri\target\release\repressurizer-cli.exe artifacts\Repressurizer-cli.exe
-          Copy-Item src-tauri\target\release\repressurizer-mcp.exe artifacts\Repressurizer-mcp.exe
+          Copy-Item src-tauri\binaries\repressurizer-mcp-x86_64-pc-windows-msvc.exe artifacts\Repressurizer-mcp.exe
           Compress-Archive -Path artifacts\Repressurizer-cli.exe, artifacts\Repressurizer-mcp.exe -DestinationPath artifacts\Repressurizer-cli-windows-x64.zip -Force
           Remove-Item artifacts\Repressurizer-mcp.exe
           Copy-Item src-tauri\target\release\bundle\msi\*.msi artifacts\

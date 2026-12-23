@@ -24,7 +24,7 @@ git diff --exit-code -- docs/localization.md
 These tests use Node's built-in test runner (Node 22 or newer), require no package installation, and do not call GitHub or change remote state:
 
 ```bash
-node --test scripts/verify-release-ci.test.mjs
+node --test scripts/verify-release-ci.test.mjs scripts/retry-unassigned-run.test.mjs
 ```
 
 They cover trusted main push/manual runs, rejection of fork/PR/other-commit runs, the most recent validation taking precedence, failure and cancellation states, input validation, API errors, and bounded waiting. They do not prove that GitHub Actions currently has permission to run or publish.
@@ -47,7 +47,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 cargo test --manifest-path packages/rust/Cargo.toml
 ```
 
-When running isolated app checks without packaged sidecars, CI sets `TAURI_CONFIG` to `{"bundle":{"externalBin":[]}}` for Clippy and app tests. Pull requests skip the release-profile desktop and macOS bundle builds; CI on `main` runs them before any release. Set that environment variable using the syntax of your shell when reproducing those checks. Do not use this override to produce a release that is supposed to include its companions.
+When running isolated app checks without packaged sidecars, CI sets `TAURI_CONFIG` to `{"bundle":{"externalBin":[]}}` for Clippy and app tests. Pull requests skip the release-profile desktop and macOS bundle builds; CI on `main` runs them before any release. Pull requests that touch only documentation, or only the frontend and its tests, also skip the native Rust jobs. CI on `main` always runs everything. Set that environment variable using the syntax of your shell when reproducing those checks. Do not use this override to produce a release that is supposed to include its companions.
 
 Changes to collection parsing, backup behavior, redaction, snapshot contracts, or write guards need regression coverage at the owning boundary.
 

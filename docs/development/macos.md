@@ -2,14 +2,14 @@
 
 ## Supported architecture
 
-Repressurizer targets macOS 11 or newer with one `universal-apple-darwin` application containing both `arm64` and `x86_64` slices. Tauri must build macOS bundles on a Mac; Linux and Windows cannot produce the intended `.app` and DMG. The CI bundle job therefore runs on GitHub's `macos-15-intel` runner after installing both Rust targets.
+Repressurizer targets macOS 11 or newer with one `universal-apple-darwin` application containing both `arm64` and `x86_64` slices. Tauri must build macOS bundles on a Mac; Linux and Windows cannot produce the intended `.app` and DMG. The CI bundle job therefore runs on GitHub's `macos-15-intel` runner after installing both Rust targets. When GitHub has no free Mac, the **Retry missing runners** workflow restarts the job, alternating between `macos-15` and `macos-15-intel` for up to six attempts. Set the repository variable `MACOS_RUNNER` to force one label; CI and releases both read it.
 
 The public download is a universal DMG. Tauri also creates `Repressurizer.app.tar.gz` and its minisign signature for the updater. Both `darwin-aarch64` and `darwin-x86_64` entries in `latest.json` reference that universal updater archive.
 
-The app bundle includes the universal `repressurizer-mcp` stdio companion. The
-macOS build prepares both architecture slices before Tauri validates external
-binaries, then verifies the adapter with the same universal packaging path as
-the desktop executable.
+The app bundle includes the universal `repressurizer-cli` and `repressurizer-mcp`
+companions. The macOS configuration enables the `mcp-sidecar` feature, so Tauri
+compiles them together with the desktop executable for each architecture;
+`scripts/prepare-macos-universal-cli.ts` then joins the slices before bundling.
 
 ## Steam data access
 
@@ -48,7 +48,9 @@ On a Mac with both Rust targets installed:
 
 ```bash
 bun install --frozen-lockfile
-bun run build:macos
+MACOSX_DEPLOYMENT_TARGET=11.0 bun run build:macos
 ```
+
+Keep `MACOSX_DEPLOYMENT_TARGET` the same for every Cargo command that shares the target directory. Tauri sets it for its own builds, and changing it between commands recompiles most native dependencies.
 
 Pull requests run Clippy and the macOS detector tests on a Mac. CI on `main`, which the release gate requires, uses `src-tauri/tauri.macos-ci.conf.json` to disable updater artifacts while exercising the same ad-hoc signature. It verifies the two binary slices, the app signature, and mounts the generated DMG. The release job additionally creates and validates the signed updater archive before uploading the public assets.
