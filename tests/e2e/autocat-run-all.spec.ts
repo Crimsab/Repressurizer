@@ -1,0 +1,240 @@
+import { expect, test, type Page } from "@playwright/test";
+import { installTauriMock } from "./tauriMock";
+
+async function seedFreshMetadata(page: Page) {
+  await page.evaluate(async () => {
+    const [{ useGameStore }, { useSteamRatingsStore }, { useBackgroundFetchStore }] =
+      await Promise.all([
+        import("/src/stores/gameStore.ts"),
+        import("/src/stores/steamRatingsStore.ts"),
+        import("/src/stores/backgroundFetchStore.ts"),
+      ]);
+
+    const now = Date.now();
+    useBackgroundFetchStore.getState().stopDetailsFetch();
+    useBackgroundFetchStore.getState().stopRatingsFetch();
+    const games = Object.values(useGameStore.getState().games);
+
+    useGameStore.getState().setBulkDetails(
+      games.map((game, index) => ({
+        app_id: game.appid,
+        name: game.name,
+        cache_schema: 2,
+        fetched_at: now,
+        genres: [index % 2 === 0 ? "Action" : "RPG"],
+        tags: ["Indie"],
+        categories: ["Single-player"],
+        release_date: index % 2 === 0 ? "Sep 17, 2020" : "Oct 15, 2019",
+        store_release_date: index % 2 === 0 ? "Sep 17, 2020" : "Oct 15, 2019",
+        store_release_date_fetched_at: now,
+        metacritic_score: index % 2 === 0 ? 93 : 82,
+        developers: ["Demo Studio"],
+        publishers: ["Demo Publisher"],
+        supported_languages: ["English"],
+        platforms: { windows: true, mac: index % 2 === 0, linux: true },
+        header_image: null,
+        capsule_image: null,
+        price_initial: null,
+        price_final: null,
+        price_currency: null,
+        is_free: false,
+      })),
+    );
+
+    useSteamRatingsStore.getState().setBulkRatings(
+      games.map((game) => ({
+        app_id: game.appid,
+        review_score: 9,
+        review_score_desc: "Overwhelmingly Positive",
+        total_positive: 960,
+        total_negative: 40,
+        total_reviews: 1000,
+        positive_percentage: 96,
+        fetched_at: now,
+      })),
+    );
+  });
+}
+
+test("Run all panel is visible with zero saved presets and runs all 13 built-in rules", async ({ page }) => {
+  await installTauriMock(page);
+  await page.addInitScript(() => {
+    const settings = JSON.parse(window.localStorage.getItem("repressurizer-settings") ?? "{}");
+    settings.libraryRefreshCacheMode = "none";
+    window.localStorage.setItem("repressurizer-settings", JSON.stringify(settings));
+  });
+
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /All 11/ })).toBeVisible();
+  await seedFreshMetadata(page);
+
+  await page.getByRole("button", { name: /Auto-Categorize/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Auto-Categorize" });
+  const batchPanel = dialog.getByTestId("autocat-batch-panel");
+
+  await expect(batchPanel).toBeVisible();
+  await expect(dialog.getByText(/No saved rules yet/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Run all", exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Run cached", exact: true })).toBeDisabled();
+
+  await dialog.getByTestId("autocat-select-all-empty").click();
+  const runAllButton = dialog.getByRole("button", { name: "Run all 13", exact: true });
+  await expect(runAllButton).toBeEnabled();
+  await expect(dialog.getByText("13 built-in selected")).toBeVisible();
+
+  await runAllButton.click();
+  await expect(dialog.getByText("Preview sort")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /\(Name\) H/ })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /\(Platform\) Windows/ })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /\(Steam\) D:/ })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /^Action / })).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(dialog.getByTestId("autocat-batch-panel")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Run all 13", exact: true })).toBeVisible();
+});
+
+test("combines saved and built-in rules, persists toggles, and captures chooser screenshots", async ({ page }, testInfo) => {
+  await installTauriMock(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.addInitScript(() => {
+    const settings = JSON.parse(window.localStorage.getItem("repressurizer-settings") ?? "{}");
+    settings.libraryRefreshCacheMode = "none";
+    window.localStorage.setItem("repressurizer-settings", JSON.stringify(settings));
+    window.localStorage.setItem(
+      "repressurizer-autocategorize",
+      JSON.stringify({
+        lastType: "custom",
+        lastStep: "choose",
+        presets: [
+          {
+            id: "saved-custom-h",
+            name: "Starts with H",
+            type: "custom",
+            target: "collections",
+            config: {
+              schema: "repressurizer.customAutoCat",
+              version: 1,
+              output: { categoryName: "Starts With H" },
+              logic: {
+                op: "all",
+                conditions: [
+                  { id: "c1", kind: "title", op: "startsWith", value: "H" },
+                ],
+              },
+            },
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        selectedBuiltIns: ["name", "hours"],
+      }),
+    );
+  });
+
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /All 11/ })).toBeVisible();
+
+  await page.getByRole("button", { name: /Auto-Categorize/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Auto-Categorize" });
+
+  await expect(dialog.getByText("1 saved · 2 built-in")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Run all 3", exact: true })).toBeVisible();
+
+  await page.screenshot({ path: testInfo.outputPath("autocat-run-all-desktop.png") });
+
+  const savedCheckbox = dialog.getByTestId("autocat-preset-check-saved-custom-h");
+  await savedCheckbox.uncheck();
+  await expect(dialog.getByRole("button", { name: "Run all 2", exact: true })).toBeVisible();
+  await expect(dialog.getByText("2 built-in selected")).toBeVisible();
+
+  await savedCheckbox.check();
+  await expect(dialog.getByRole("button", { name: "Run all 3", exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: /All 11/ })).toBeVisible();
+  await page.getByRole("button", { name: /Auto-Categorize/ }).click();
+  const reopened = page.getByRole("dialog", { name: "Auto-Categorize" });
+  await expect(reopened.getByTestId("autocat-builtin-check-name")).toBeChecked();
+  await expect(reopened.getByTestId("autocat-builtin-check-hours")).toBeChecked();
+  await expect(reopened.getByTestId("autocat-preset-check-saved-custom-h")).toBeChecked();
+
+  await reopened.getByRole("button", { name: "Run all 3", exact: true }).click();
+  await expect(reopened.getByText("Preview sort")).toBeVisible();
+  await expect(reopened.getByRole("button", { name: /Starts With H/ })).toBeVisible();
+  await expect(reopened.getByRole("button", { name: /\(Name\) H/ })).toBeVisible();
+
+  await reopened.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(reopened.getByText("Done!", { exact: true })).toBeVisible();
+
+  const names = await page.evaluate(async () => {
+    const { useCategoryStore } = await import("/src/stores/categoryStore.ts");
+    return useCategoryStore.getState().collections.map((item) => item.name);
+  });
+  expect(names).toContain("Starts With H");
+  expect(names).toContain("(Name) H");
+  expect(names).toContain("Unplayed");
+});
+
+test("Run all chooser wraps cleanly on narrow mobile viewports", async ({ page }, testInfo) => {
+  await installTauriMock(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const settings = JSON.parse(window.localStorage.getItem("repressurizer-settings") ?? "{}");
+    settings.libraryRefreshCacheMode = "none";
+    window.localStorage.setItem("repressurizer-settings", JSON.stringify(settings));
+    window.localStorage.setItem(
+      "repressurizer-autocategorize",
+      JSON.stringify({
+        lastType: "custom",
+        lastStep: "choose",
+        presets: [
+          {
+            id: "saved-custom-h",
+            name: "Starts with H",
+            type: "custom",
+            target: "collections",
+            config: {
+              schema: "repressurizer.customAutoCat",
+              version: 1,
+              output: { categoryName: "Starts With H" },
+              logic: {
+                op: "all",
+                conditions: [
+                  { id: "c1", kind: "title", op: "startsWith", value: "H" },
+                ],
+              },
+            },
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        selectedBuiltIns: ["name", "hours"],
+      }),
+    );
+  });
+
+  await page.goto("/");
+  const autoCategorize = page.getByRole("button", { name: /Auto-Categorize/ });
+  if (await autoCategorize.isVisible()) {
+    await autoCategorize.click();
+  } else {
+    await page.getByRole("button", { name: "More tools" }).click();
+    await page.getByRole("menuitem", { name: /Auto-Categorize/ }).click();
+  }
+  const dialog = page.getByRole("dialog", { name: "Auto-Categorize" });
+  const batchPanel = dialog.getByTestId("autocat-batch-panel");
+  await expect(batchPanel).toBeVisible();
+
+  const runAllBox = await dialog.getByRole("button", { name: "Run all 3", exact: true }).boundingBox();
+  const panelBox = await batchPanel.boundingBox();
+  expect(runAllBox).not.toBeNull();
+  expect(panelBox).not.toBeNull();
+  expect(runAllBox!.x + runAllBox!.width).toBeLessThanOrEqual(panelBox!.x + panelBox!.width + 1);
+
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath("autocat-run-all-mobile.png") });
+});

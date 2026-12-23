@@ -1,4 +1,6 @@
 const RELEASE_HIGHLIGHTS: Record<string, string> = {
+  "1.2.0":
+    "Always-visible Run all batch controls in the AutoCat chooser. Select any combination of built-in and saved rules (or click Select all), toggle saved rules on or off without deleting them, keep presets scoped to Steam collections or Diary, and return straight to the chooser from batch previews.",
   "1.1.0":
     "Group installed games by Steam library and size on disk. Check space used in MB, refresh missing or outdated details straight from the inbox, and import your shared Steam Family library without copying a token.",
   "1.0.1":

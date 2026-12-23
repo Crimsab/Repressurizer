@@ -166,7 +166,9 @@ progress remains available to search, the Diary, and the Session Planner; it is
 not an AutoCat source.
 
 It prefers cached data, can fetch missing data in the background, and supports
-cached-only runs when you want no additional network requests.
+cached-only runs when you want no additional network requests. From the
+chooser, check any mix of built-in and saved rules (or click **Select all**)
+and click **Run all** to preview them together in sequence.
 
 ![AutoCat preview](docs/assets/autocat.png)
 

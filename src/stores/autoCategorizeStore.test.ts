@@ -63,4 +63,33 @@ describe("normalizeLoadedState", () => {
     expect(normalized.lastStep).toBe("preview");
     expect(normalized.lastResult).toEqual(lastResult);
   });
+
+  it("normalizes selectedBuiltIns and preset enabled flags", () => {
+    const normalized = normalizeLoadedState({
+      selectedBuiltIns: ["language", "name", "language", "custom" as never, "unknown" as never],
+      presets: [
+        {
+          id: "disabled-preset",
+          name: "Disabled",
+          type: "name",
+          config: {},
+          createdAt: 1,
+          updatedAt: 1,
+          enabled: false,
+        },
+        {
+          id: "default-enabled",
+          name: "Default Enabled",
+          type: "hours",
+          config: {},
+          createdAt: 2,
+          updatedAt: 2,
+        },
+      ],
+    });
+
+    expect(normalized.selectedBuiltIns).toEqual(["name", "language"]);
+    expect(normalized.presets[0].enabled).toBe(false);
+    expect(normalized.presets[1].enabled).toBeUndefined();
+  });
 });

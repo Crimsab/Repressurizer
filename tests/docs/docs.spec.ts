@@ -53,7 +53,7 @@ for (const route of routes) {
   });
 }
 
-for (const image of ["autocat.png", "screenshots/size-on-disk.png"]) {
+for (const image of ["autocat.png", "screenshots/size-on-disk.png", "screenshots/autocat-run-all.png"]) {
   test(`${image} opens an accessible keyboard lightbox`, async ({ page }) => {
     await page.goto("/user-guide/autocat/", { waitUntil: "networkidle" });
 

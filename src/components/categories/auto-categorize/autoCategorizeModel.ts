@@ -2,10 +2,13 @@ import {
   detailsCacheNeedsRefresh,
   isDetailsCacheCurrent,
 } from "../../../stores/gameStore";
-import type {
-  CategorizerType,
-  AutoCategorizePreset,
-  AutoCategorizePresetConfig,
+import {
+  BUILTIN_CATEGORIZER_TYPES,
+  type BuiltInCategorizerType,
+  type CategorizerType,
+  type AutoCategorizePreset,
+  type AutoCategorizePresetConfig,
+  type AutoCategorizePresetTarget,
 } from "../../../stores/autoCategorizeStore";
 import {
   customDetailIdsNeedingFetch,
@@ -93,6 +96,75 @@ export function categorizerRequirement(
 
 export function presetId(): string {
   return `preset-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function isPresetEnabled(preset: AutoCategorizePreset): boolean {
+  return preset.enabled !== false;
+}
+
+export function presetsForTarget(
+  presets: AutoCategorizePreset[],
+  target: AutoCategorizePresetTarget
+): AutoCategorizePreset[] {
+  return presets.filter((preset) => (preset.target ?? "collections") === target);
+}
+
+export function movePresetWithinTarget(
+  presets: AutoCategorizePreset[],
+  id: string,
+  direction: -1 | 1,
+  target: AutoCategorizePresetTarget
+): AutoCategorizePreset[] {
+  const index = presets.findIndex(
+    (preset) => preset.id === id && (preset.target ?? "collections") === target
+  );
+  if (index < 0) return presets;
+  let swapIndex = index + direction;
+  while (
+    swapIndex >= 0 &&
+    swapIndex < presets.length &&
+    (presets[swapIndex].target ?? "collections") !== target
+  ) {
+    swapIndex += direction;
+  }
+  if (swapIndex < 0 || swapIndex >= presets.length) return presets;
+  const next = [...presets];
+  [next[index], next[swapIndex]] = [next[swapIndex], next[index]];
+  return next;
+}
+
+export function isBuiltInBatchPreset(preset: AutoCategorizePreset): boolean {
+  return preset.id.startsWith("builtin:");
+}
+
+export function buildBatchPresets({
+  target,
+  presets,
+  selectedBuiltIns,
+  builtinConfigs,
+  builtinLabel,
+}: {
+  target: AutoCategorizePresetTarget;
+  presets: AutoCategorizePreset[];
+  selectedBuiltIns: BuiltInCategorizerType[];
+  builtinConfigs: Record<BuiltInCategorizerType, AutoCategorizePresetConfig>;
+  builtinLabel: (type: BuiltInCategorizerType) => string;
+}): AutoCategorizePreset[] {
+  const enabledSaved = presetsForTarget(presets, target).filter(isPresetEnabled);
+  if (target !== "collections") return enabledSaved;
+  const selectedSet = new Set(selectedBuiltIns);
+  const builtInPresets: AutoCategorizePreset[] = BUILTIN_CATEGORIZER_TYPES
+    .filter((type) => selectedSet.has(type))
+    .map((type) => ({
+      id: `builtin:${type}`,
+      name: builtinLabel(type),
+      type,
+      config: builtinConfigs[type],
+      target: "collections",
+      createdAt: 0,
+      updatedAt: 0,
+    }));
+  return [...enabledSaved, ...builtInPresets];
 }
 
 export interface AutoCatMetadata {

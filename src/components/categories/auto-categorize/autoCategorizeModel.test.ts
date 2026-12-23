@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { BUILTIN_CATEGORIZER_TYPES, type AutoCategorizePreset, type BuiltInCategorizerType, type AutoCategorizePresetConfig } from "../../../stores/autoCategorizeStore";
 import type { GameDetails, OwnedGame } from "../../../lib/types";
 import {
   buildAutoCatMetadata,
+  buildBatchPresets,
   categorizerRequirement,
   categorizerNeedsDetails,
   categorizerNeedsRatings,
   currentGameDetails,
   detailHasDataForType,
+  isBuiltInBatchPreset,
+  isPresetEnabled,
+  movePresetWithinTarget,
+  presetsForTarget,
   withProcessedAppIds,
 } from "./autoCategorizeModel";
 
@@ -122,5 +128,57 @@ describe("autoCategorizeModel", () => {
     };
 
     expect(currentGameDetails(games, details, 30).map((item) => item.app_id)).toEqual([1]);
+  });
+
+  it("filters and reorders presets within the active destination", () => {
+    const presets: AutoCategorizePreset[] = [
+      { id: "c1", name: "Col 1", type: "name", config: {}, createdAt: 1, updatedAt: 1 },
+      { id: "d1", name: "Diary 1", type: "custom", target: "diary", config: {}, createdAt: 2, updatedAt: 2 },
+      { id: "c2", name: "Col 2", type: "hours", target: "collections", config: {}, createdAt: 3, updatedAt: 3 },
+      { id: "d2", name: "Diary 2", type: "custom", target: "diary", config: {}, createdAt: 4, updatedAt: 4 },
+    ];
+
+    expect(presetsForTarget(presets, "collections").map((item) => item.id)).toEqual(["c1", "c2"]);
+    expect(presetsForTarget(presets, "diary").map((item) => item.id)).toEqual(["d1", "d2"]);
+
+    const movedCollections = movePresetWithinTarget(presets, "c1", 1, "collections");
+    expect(movedCollections.map((item) => item.id)).toEqual(["c2", "d1", "c1", "d2"]);
+
+    const unchanged = movePresetWithinTarget(presets, "c1", -1, "collections");
+    expect(unchanged).toBe(presets);
+  });
+
+  it("builds destination-scoped batches with enabled presets and ordered built-ins", () => {
+    const builtinConfigs = Object.fromEntries(
+      BUILTIN_CATEGORIZER_TYPES.map((item) => [item, {}]),
+    ) as Record<BuiltInCategorizerType, AutoCategorizePresetConfig>;
+    const presets: AutoCategorizePreset[] = [
+      { id: "c-on", name: "Enabled col", type: "custom", config: {}, createdAt: 1, updatedAt: 1 },
+      { id: "c-off", name: "Disabled col", type: "custom", config: {}, createdAt: 2, updatedAt: 2, enabled: false },
+      { id: "d-on", name: "Enabled diary", type: "custom", target: "diary", config: {}, createdAt: 3, updatedAt: 3 },
+    ];
+
+    expect(isPresetEnabled(presets[0])).toBe(true);
+    expect(isPresetEnabled(presets[1])).toBe(false);
+
+    const collectionQueue = buildBatchPresets({
+      target: "collections",
+      presets,
+      selectedBuiltIns: ["platform", "name"],
+      builtinConfigs,
+      builtinLabel: (item) => `Built-in ${item}`,
+    });
+    expect(collectionQueue.map((item) => item.id)).toEqual(["c-on", "builtin:name", "builtin:platform"]);
+    expect(isBuiltInBatchPreset(collectionQueue[0])).toBe(false);
+    expect(isBuiltInBatchPreset(collectionQueue[1])).toBe(true);
+
+    const diaryQueue = buildBatchPresets({
+      target: "diary",
+      presets,
+      selectedBuiltIns: ["platform", "name"],
+      builtinConfigs,
+      builtinLabel: (item) => `Built-in ${item}`,
+    });
+    expect(diaryQueue.map((item) => item.id)).toEqual(["d-on"]);
   });
 });
