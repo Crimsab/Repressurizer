@@ -2,7 +2,7 @@
 
 ## Supported architecture
 
-Repressurizer targets macOS 11 or newer with one `universal-apple-darwin` application containing both `arm64` and `x86_64` slices. Tauri must build macOS bundles on a Mac; Linux and Windows cannot produce the intended `.app` and DMG. The CI bundle job therefore runs on GitHub's Apple Silicon `macos-15` runner after installing both Rust targets.
+Repressurizer targets macOS 11 or newer with one `universal-apple-darwin` application containing both `arm64` and `x86_64` slices. Tauri must build macOS bundles on a Mac; Linux and Windows cannot produce the intended `.app` and DMG. The CI bundle job therefore runs on GitHub's `macos-15-intel` runner after installing both Rust targets.
 
 The public download is a universal DMG. Tauri also creates `Repressurizer.app.tar.gz` and its minisign signature for the updater. Both `darwin-aarch64` and `darwin-x86_64` entries in `latest.json` reference that universal updater archive.
 
