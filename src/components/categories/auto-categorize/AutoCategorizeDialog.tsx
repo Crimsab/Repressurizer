@@ -13,6 +13,7 @@ import {
   type AutoCategorizePresetConfig,
   type AutoCategorizeDiaryAction,
   type BuiltInCategorizerType,
+  type PersistPreviewKind,
 } from "../../../stores/autoCategorizeStore";
 import { useBackgroundFetchStore } from "../../../stores/backgroundFetchStore";
 import { useHltbStore } from "../../../stores/hltbStore";
@@ -250,6 +251,13 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   const [presetName, setPresetName] = useState("");
   const [loadedPresetId, setLoadedPresetId] = useState<string | null>(null);
   const [target, setTarget] = useState<AutoCategorizeTarget>(initialTarget);
+  const targetRef = useRef<AutoCategorizeTarget>(target);
+  targetRef.current = target;
+  const batchRunTokenRef = useRef(0);
+  const attemptedBatchFetchKindsRef = useRef<Set<FetchKind>>(new Set());
+  useEffect(() => () => {
+    batchRunTokenRef.current += 1;
+  }, []);
   const [diaryTargetColumn, setDiaryTargetColumn] = useState("backlog");
   const [diaryAction, setDiaryAction] = useState<AutoCategorizeDiaryAction>("existingColumn");
   const [diaryNewColumnName, setDiaryNewColumnName] = useState("");
@@ -262,10 +270,15 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   // Whether we're waiting for a details fetch to complete before running categorizer
   const [waitingForFetch, setWaitingForFetch] = useState(false);
   const [fetchKind, setFetchKind] = useState<FetchKind | null>(null);
-  const [pendingPresetRun, setPendingPresetRun] = useState<AutoCategorizePreset[] | null>(null);
+  const [pendingPresetRun, setPendingPresetRun] = useState<{
+    presets: AutoCategorizePreset[];
+    target: AutoCategorizeTarget;
+    token: number;
+  } | null>(null);
 
   const [fetchError, setFetchError] = useState("");
   const [result, setResult] = useState<CategorizeResult | null>(initialTarget === "collections" ? persist.lastResult : null);
+  const [previewKind, setPreviewKind] = useState<PersistPreviewKind>(initialTarget === "collections" ? persist.lastPreviewKind : "single");
   const [previewContext, setPreviewContext] = useState<PreviewSortContext | null>(null);
   const [previewRules, setPreviewRules] = useState<AutoCategorizeDiffRule[]>([]);
   const [previewNotice, setPreviewNotice] = useState("");
@@ -362,10 +375,27 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
   useEffect(() => {
     if (!pendingPresetRun || detailsRunning || ratingsRunning || releaseDatesRunning) return;
-    const queue = pendingPresetRun;
-    if (startMissingPresetFetch(queue)) return;
+    const { presets, target: runTarget, token: runToken } = pendingPresetRun;
+    if (runToken !== batchRunTokenRef.current || runTarget !== targetRef.current) {
+      setPendingPresetRun(null);
+      return;
+    }
+    if (startMissingPresetFetch(presets, runTarget, runToken)) return;
     setPendingPresetRun(null);
-    runPresetSequence(queue);
+    setFetchKind(null);
+    const currentRatings = useSteamRatingsStore.getState().ratings;
+    const remainingMissing = attemptedBatchFetchKindsRef.current.size > 0
+      ? detailIdsEligibleForFetch(
+          missingBaseDetailIdsForPresets(presets, games, details, detailsCacheMaxAgeDays)
+        ).length +
+        missingReleaseDateIdsForPresets(presets, games, details).length +
+        missingRatingIdsForPresets(presets, games, currentRatings).length
+      : 0;
+    runPresetSequence(
+      presets,
+      remainingMissing > 0 ? { cachedOnly: true, skippedDetails: remainingMissing } : {},
+      { target: runTarget, token: runToken }
+    );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailsRunning, ratingsRunning, releaseDatesRunning, pendingPresetRun, details, ratings]);
 
@@ -377,6 +407,11 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
   const changeTarget = (nextTarget: AutoCategorizeTarget) => {
     if (nextTarget === target) return;
+    batchRunTokenRef.current += 1;
+    attemptedBatchFetchKindsRef.current.clear();
+    setPendingPresetRun(null);
+    setWaitingForFetch(false);
+    setFetchKind(null);
     setTarget(nextTarget);
     if (nextTarget === "diary") {
       setType("custom");
@@ -387,11 +422,12 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     setDiaryUndoNotice("");
     setDiaryAppliedSummary("");
     setResult(null);
+    setPreviewKind("single");
     setPreviewContext(null);
     setPreviewRules([]);
     setPreviewNotice("");
     setRunError("");
-    persist.set({ lastResult: null });
+    persist.set({ lastResult: null, lastPreviewKind: "single" });
     gotoStep("choose");
   };
 
@@ -587,46 +623,60 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     }
   }, [currentConfig, ensureSteamRatingsHydrated, step, type]);
 
-  const startMissingPresetFetch = useCallback((presets: AutoCategorizePreset[]): boolean => {
-    const missingDetails = detailIdsEligibleForFetch(
-      missingBaseDetailIdsForPresets(presets, games, details, detailsCacheMaxAgeDays)
-    );
+  const startMissingPresetFetch = useCallback((
+    presets: AutoCategorizePreset[],
+    runTarget: AutoCategorizeTarget,
+    runToken: number
+  ): boolean => {
+    if (!attemptedBatchFetchKindsRef.current.has("details")) {
+      const missingDetails = detailIdsEligibleForFetch(
+        missingBaseDetailIdsForPresets(presets, games, details, detailsCacheMaxAgeDays)
+      );
 
-    if (missingDetails.length > 0) {
-      setFetchError("");
-      setStep("fetch");
-      setFetchKind("details");
-      setPendingPresetRun(presets);
-      if (!detailsRunning) startDetailsFetch(missingDetails);
-      return true;
+      if (missingDetails.length > 0) {
+        attemptedBatchFetchKindsRef.current.add("details");
+        setFetchError("");
+        setStep("fetch");
+        setFetchKind("details");
+        setPendingPresetRun({ presets, target: runTarget, token: runToken });
+        if (!detailsRunning) startDetailsFetch(missingDetails);
+        return true;
+      }
     }
 
-    const missingReleaseDates = missingReleaseDateIdsForPresets(presets, games, details);
+    if (!attemptedBatchFetchKindsRef.current.has("releaseDates")) {
+      const missingReleaseDates = missingReleaseDateIdsForPresets(presets, games, details);
 
-    if (missingReleaseDates.length > 0) {
-      setFetchError("");
-      setStep("fetch");
-      setFetchKind("releaseDates");
-      setPendingPresetRun(presets);
-      if (!releaseDatesRunning) startStoreReleaseDateFetch(fetchItemsForIds(missingReleaseDates));
-      return true;
+      if (missingReleaseDates.length > 0) {
+        attemptedBatchFetchKindsRef.current.add("releaseDates");
+        setFetchError("");
+        setStep("fetch");
+        setFetchKind("releaseDates");
+        setPendingPresetRun({ presets, target: runTarget, token: runToken });
+        if (!releaseDatesRunning) startStoreReleaseDateFetch(fetchItemsForIds(missingReleaseDates));
+        return true;
+      }
     }
 
-    const currentRatings = useSteamRatingsStore.getState().ratings;
-    const missingRatings = missingRatingIdsForPresets(presets, games, currentRatings);
+    if (!attemptedBatchFetchKindsRef.current.has("ratings")) {
+      const currentRatings = useSteamRatingsStore.getState().ratings;
+      const missingRatings = missingRatingIdsForPresets(presets, games, currentRatings);
 
-    if (missingRatings.length > 0) {
-      setFetchError("");
-      setStep("fetch");
-      setFetchKind("ratings");
-      setPendingPresetRun(presets);
-      if (!ratingsRunning) startRatingsFetch(fetchItemsForIds(missingRatings));
-      return true;
+      if (missingRatings.length > 0) {
+        attemptedBatchFetchKindsRef.current.add("ratings");
+        setFetchError("");
+        setStep("fetch");
+        setFetchKind("ratings");
+        setPendingPresetRun({ presets, target: runTarget, token: runToken });
+        if (!ratingsRunning) startRatingsFetch(fetchItemsForIds(missingRatings));
+        return true;
+      }
     }
 
     return false;
   }, [
     details,
+    detailsCacheMaxAgeDays,
     detailsRunning,
     fetchItemsForIds,
     games,
@@ -635,7 +685,6 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     startDetailsFetch,
     startRatingsFetch,
     startStoreReleaseDateFetch,
-    t,
   ]);
 
   const handleSavePreset = () => {
@@ -717,25 +766,33 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
     setRunError("");
     if (!preparePresetDestination(presets)) return;
+    const runTarget = target;
+    const runToken = ++batchRunTokenRef.current;
+    attemptedBatchFetchKindsRef.current.clear();
     setFetchError("");
     setWaitingForFetch(false);
 
     if (presets.some((preset) => categorizerNeedsRatings(preset.type, preset.config))) {
       await ensureSteamRatingsHydrated();
+      if (batchRunTokenRef.current !== runToken || targetRef.current !== runTarget) return;
     }
 
-    if (startMissingPresetFetch(presets)) return;
+    if (startMissingPresetFetch(presets, runTarget, runToken)) return;
 
-    await runPresetSequence(presets);
+    await runPresetSequence(presets, {}, { target: runTarget, token: runToken });
   };
 
   const handleRunPresetsCachedOnly = async () => {
     const presets = batchQueue;
     if (presets.length === 0) return;
     if (!preparePresetDestination(presets)) return;
+    const runTarget = target;
+    const runToken = ++batchRunTokenRef.current;
+    attemptedBatchFetchKindsRef.current.clear();
     const currentRatings = presets.some((preset) => categorizerNeedsRatings(preset.type, preset.config))
       ? await ensureSteamRatingsHydrated()
       : ratings;
+    if (batchRunTokenRef.current !== runToken || targetRef.current !== runTarget) return;
 
     if (!canRunPresetsWithCache(presets, games, details, currentRatings)) {
       setRunError(t("auto.cachedOnlyNoMetadata"));
@@ -749,15 +806,18 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     await runPresetSequence(presets, {
       cachedOnly: true,
       skippedDetails:
-      missingDetailIdsForPresets(presets, games, details, detailsCacheMaxAgeDays).length +
+        missingDetailIdsForPresets(presets, games, details, detailsCacheMaxAgeDays).length +
         missingRatingIdsForPresets(presets, games, currentRatings).length,
-    });
+    }, { target: runTarget, token: runToken });
   };
 
   const handleSmartSyncUncategorized = async () => {
     const presets = batchQueue;
     if (presets.length === 0) return;
     if (!preparePresetDestination(presets)) return;
+    const runTarget = target;
+    const runToken = ++batchRunTokenRef.current;
+    attemptedBatchFetchKindsRef.current.clear();
     const categorizedIds = new Set(collections.flatMap((c) => c.added));
     const uncategorizedCount = Object.keys(games)
       .map(Number)
@@ -768,6 +828,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     }
     if (presets.some((preset) => categorizerNeedsRatings(preset.type, preset.config))) {
       await ensureSteamRatingsHydrated();
+      if (batchRunTokenRef.current !== runToken || targetRef.current !== runTarget) return;
     }
     setRunError("");
     setFetchError("");
@@ -777,7 +838,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
       cachedOnly: true,
       uncategorizedOnly: true,
       uncategorizedCount,
-    });
+    }, { target: runTarget, token: runToken });
   };
 
   // ---- Step: configure → run ----
@@ -1088,6 +1149,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
           : categorizerLabel(type, t),
         res.games_categorized,
       );
+      setPreviewKind("single");
       setPreviewContext({ type, config });
       setPreviewRules([{ type, config }]);
       const customNotice = rawResult.custom_diagnostics
@@ -1096,7 +1158,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
       setPreviewNotice(options.cachedOnly
         ? [t("auto.cachedOnlyNotice", { count: options.skippedDetails ?? 0 }), customNotice].filter(Boolean).join(" ")
         : customNotice);
-      persist.set({ lastResult: res });
+      persist.set({ lastResult: res, lastPreviewKind: "single" });
       gotoStep("preview");
     } catch (e) {
       setRunError(t("auto.categorizationFailed", { error: String(e) }));
@@ -1126,21 +1188,25 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
   const runPresetSequence = useCallback(async (
     presets: AutoCategorizePreset[],
-    options: { cachedOnly?: boolean; skippedDetails?: number; uncategorizedOnly?: boolean; uncategorizedCount?: number } = {}
+    options: { cachedOnly?: boolean; skippedDetails?: number; uncategorizedOnly?: boolean; uncategorizedCount?: number } = {},
+    runMeta?: { target: AutoCategorizeTarget; token: number }
   ) => {
+    const isStale = () => !!runMeta && (batchRunTokenRef.current !== runMeta.token || targetRef.current !== runMeta.target);
+    if (isStale()) return;
     setRunError("");
     try {
       const presetResults: CategorizeResult[] = [];
       const executedPresets: AutoCategorizePreset[] = [];
       let inventory: StorageInventory | undefined;
       let diskScanFailed = false;
-      let diskSkipped = false;
+      let diskSkipReason: "scanFailed" | "noLibraries" | null = null;
       if (presets.some((p) => p.type === "disk")) {
         try {
           inventory = await scanDisks();
         } catch {
           diskScanFailed = true;
         }
+        if (isStale()) return;
       }
 
       for (const preset of presets) {
@@ -1151,13 +1217,14 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
           !(preset.config as DiskConfig).libraryPath &&
           (diskScanFailed || !inventory || inventory.libraries.length === 0)
         ) {
-          diskSkipped = true;
+          diskSkipReason = diskScanFailed ? "scanFailed" : "noLibraries";
           continue;
         }
         if (preset.type === "disk" && (diskScanFailed || !inventory)) {
           throw new Error(t("auto.disk.unavailable"));
         }
         const rawPresetResult = await runCategorizerConfig(preset.type, preset.config, { ...options, inventory });
+        if (isStale()) return;
         const categorizedResult = options.cachedOnly || options.uncategorizedOnly
           ? rawPresetResult
           : withExpectedAutoCategories(rawPresetResult, preset.type, preset.config);
@@ -1166,6 +1233,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
         executedPresets.push(preset);
       }
 
+      if (isStale()) return;
       const res = combineAutoCategorizePresetResults(
         presetResults,
         options.uncategorizedOnly ? (options.uncategorizedCount ?? 0) : Object.keys(games).length,
@@ -1176,6 +1244,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
         executedPresets.map((preset) => preset.name).join(", "),
         res.games_categorized,
       );
+      setPreviewKind("batch");
       setPreviewContext(null);
       setPreviewRules(executedPresets.map((preset) => ({
         type: preset.type,
@@ -1188,13 +1257,14 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
       } else if (options.cachedOnly) {
         notices.push(t("auto.cachedOnlyNotice", { count: options.skippedDetails ?? 0 }));
       }
-      if (diskSkipped) {
-        notices.push(t("auto.batch.diskSkipped"));
+      if (diskSkipReason) {
+        notices.push(t(diskSkipReason === "scanFailed" ? "auto.batch.diskScanFailed" : "auto.batch.diskSkipped"));
       }
       setPreviewNotice(notices.join(" "));
-      persist.set({ lastResult: res });
+      persist.set({ lastResult: res, lastPreviewKind: "batch" });
       gotoStep("preview");
     } catch (e) {
+      if (isStale()) return;
       setRunError(t("auto.categorizationFailed", { error: String(e) }));
       gotoStep("choose");
     }
@@ -1575,7 +1645,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
                   matchCount={result.games_categorized}
                 />
               ) : undefined}
-              onBack={() => gotoStep(previewContext ? "configure" : "choose")}
+              onBack={() => gotoStep(previewKind === "batch" ? "choose" : "configure")}
               onExport={handleExportDiff}
               onApply={handleApply}
             />

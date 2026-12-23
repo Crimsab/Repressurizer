@@ -101,35 +101,37 @@ test("combines saved and built-in rules, persists toggles, and captures chooser 
     const settings = JSON.parse(window.localStorage.getItem("repressurizer-settings") ?? "{}");
     settings.libraryRefreshCacheMode = "none";
     window.localStorage.setItem("repressurizer-settings", JSON.stringify(settings));
-    window.localStorage.setItem(
-      "repressurizer-autocategorize",
-      JSON.stringify({
-        lastType: "custom",
-        lastStep: "choose",
-        presets: [
-          {
-            id: "saved-custom-h",
-            name: "Starts with H",
-            type: "custom",
-            target: "collections",
-            config: {
-              schema: "repressurizer.customAutoCat",
-              version: 1,
-              output: { categoryName: "Starts With H" },
-              logic: {
-                op: "all",
-                conditions: [
-                  { id: "c1", kind: "title", op: "startsWith", value: "H" },
-                ],
+    if (!window.localStorage.getItem("repressurizer-autocategorize")) {
+      window.localStorage.setItem(
+        "repressurizer-autocategorize",
+        JSON.stringify({
+          lastType: "custom",
+          lastStep: "choose",
+          presets: [
+            {
+              id: "saved-custom-h",
+              name: "Starts with H",
+              type: "custom",
+              target: "collections",
+              config: {
+                schema: "repressurizer.customAutoCat",
+                version: 1,
+                output: { categoryName: "Starts With H" },
+                logic: {
+                  op: "all",
+                  conditions: [
+                    { id: "c1", kind: "title", op: "startsWith", value: "H" },
+                  ],
+                },
               },
+              createdAt: 1,
+              updatedAt: 1,
             },
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        ],
-        selectedBuiltIns: ["name", "hours"],
-      }),
-    );
+          ],
+          selectedBuiltIns: ["name", "hours"],
+        }),
+      );
+    }
   });
 
   await page.goto("/");
@@ -144,12 +146,14 @@ test("combines saved and built-in rules, persists toggles, and captures chooser 
   await page.screenshot({ path: testInfo.outputPath("autocat-run-all-desktop.png") });
 
   const savedCheckbox = dialog.getByTestId("autocat-preset-check-saved-custom-h");
+  const platformCheckbox = dialog.getByTestId("autocat-builtin-check-platform");
   await savedCheckbox.uncheck();
   await expect(dialog.getByRole("button", { name: "Run all 2", exact: true })).toBeVisible();
   await expect(dialog.getByText("2 built-in selected")).toBeVisible();
 
-  await savedCheckbox.check();
+  await platformCheckbox.check();
   await expect(dialog.getByRole("button", { name: "Run all 3", exact: true })).toBeVisible();
+  await expect(dialog.getByText("3 built-in selected")).toBeVisible();
 
   await page.reload();
   await expect(page.getByRole("button", { name: /All 11/ })).toBeVisible();
@@ -157,7 +161,13 @@ test("combines saved and built-in rules, persists toggles, and captures chooser 
   const reopened = page.getByRole("dialog", { name: "Auto-Categorize" });
   await expect(reopened.getByTestId("autocat-builtin-check-name")).toBeChecked();
   await expect(reopened.getByTestId("autocat-builtin-check-hours")).toBeChecked();
-  await expect(reopened.getByTestId("autocat-preset-check-saved-custom-h")).toBeChecked();
+  await expect(reopened.getByTestId("autocat-builtin-check-platform")).toBeChecked();
+  await expect(reopened.getByTestId("autocat-preset-check-saved-custom-h")).not.toBeChecked();
+  await expect(reopened.getByRole("button", { name: "Run all 3", exact: true })).toBeVisible();
+
+  await reopened.getByTestId("autocat-preset-check-saved-custom-h").check();
+  await reopened.getByTestId("autocat-builtin-check-platform").uncheck();
+  await expect(reopened.getByRole("button", { name: "Run all 3", exact: true })).toBeVisible();
 
   await reopened.getByRole("button", { name: "Run all 3", exact: true }).click();
   await expect(reopened.getByText("Preview sort")).toBeVisible();
@@ -183,35 +193,37 @@ test("Run all chooser wraps cleanly on narrow mobile viewports", async ({ page }
     const settings = JSON.parse(window.localStorage.getItem("repressurizer-settings") ?? "{}");
     settings.libraryRefreshCacheMode = "none";
     window.localStorage.setItem("repressurizer-settings", JSON.stringify(settings));
-    window.localStorage.setItem(
-      "repressurizer-autocategorize",
-      JSON.stringify({
-        lastType: "custom",
-        lastStep: "choose",
-        presets: [
-          {
-            id: "saved-custom-h",
-            name: "Starts with H",
-            type: "custom",
-            target: "collections",
-            config: {
-              schema: "repressurizer.customAutoCat",
-              version: 1,
-              output: { categoryName: "Starts With H" },
-              logic: {
-                op: "all",
-                conditions: [
-                  { id: "c1", kind: "title", op: "startsWith", value: "H" },
-                ],
+    if (!window.localStorage.getItem("repressurizer-autocategorize")) {
+      window.localStorage.setItem(
+        "repressurizer-autocategorize",
+        JSON.stringify({
+          lastType: "custom",
+          lastStep: "choose",
+          presets: [
+            {
+              id: "saved-custom-h",
+              name: "Starts with H",
+              type: "custom",
+              target: "collections",
+              config: {
+                schema: "repressurizer.customAutoCat",
+                version: 1,
+                output: { categoryName: "Starts With H" },
+                logic: {
+                  op: "all",
+                  conditions: [
+                    { id: "c1", kind: "title", op: "startsWith", value: "H" },
+                  ],
+                },
               },
+              createdAt: 1,
+              updatedAt: 1,
             },
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        ],
-        selectedBuiltIns: ["name", "hours"],
-      }),
-    );
+          ],
+          selectedBuiltIns: ["name", "hours"],
+        }),
+      );
+    }
   });
 
   await page.goto("/");

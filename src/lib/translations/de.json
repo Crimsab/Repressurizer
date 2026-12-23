@@ -2642,6 +2642,7 @@
   "auto.batch.builtInCount": "{count} integriert ausgewählt",
   "auto.batch.toggleRule": "{name} einschließen",
   "auto.batch.diskSkipped": "Speicherplatz auf Datenträger wurde übersprungen, da keine Steam-Bibliotheken gefunden wurden.",
+  "auto.batch.diskScanFailed": "Speicherplatz auf Datenträger wurde übersprungen, da die Steam-Bibliotheken nicht gescannt werden konnten.",
   "deck.fetchProtonDb": "ProtonDB abrufen",
   "detail.protondb.tooltip": "ProtonDB {tier} ({count} Berichte) — auf protondb.com öffnen",
   "detail.artwork.title": "Artwork",

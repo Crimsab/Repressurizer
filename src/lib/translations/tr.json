@@ -2642,6 +2642,7 @@
   "auto.batch.builtInCount": "{count} yerleşik seçildi",
   "auto.batch.toggleRule": "{name} kuralını dahil et",
   "auto.batch.diskSkipped": "Steam kütüphanesi bulunamadığı için Diskteki boyut atlandı.",
+  "auto.batch.diskScanFailed": "Steam kütüphaneleri taranamadığı için Diskteki boyut atlandı.",
   "deck.fetchProtonDb": "ProtonDB getir",
   "detail.protondb.tooltip": "ProtonDB {tier} ({count} rapor) — protondb.com'da aç",
   "detail.artwork.title": "Kapak",

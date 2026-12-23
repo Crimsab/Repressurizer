@@ -2642,6 +2642,7 @@
   "auto.batch.builtInCount": "已选 {count} 个内置规则",
   "auto.batch.toggleRule": "包含 {name}",
   "auto.batch.diskSkipped": "未找到 Steam 库，已跳过“磁盘占用”。",
+  "auto.batch.diskScanFailed": "无法扫描 Steam 库，已跳过“磁盘占用”。",
   "deck.fetchProtonDb": "获取 ProtonDB",
   "detail.protondb.tooltip": "ProtonDB {tier}（{count} 份报告）— 在 protondb.com 打开",
   "detail.artwork.title": "封面图",

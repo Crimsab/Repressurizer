@@ -52,6 +52,7 @@ export const BUILTIN_CATEGORIZER_TYPES: readonly BuiltInCategorizerType[] = [
   "language",
 ];
 export type PersistStep = "choose" | "configure" | "preview" | "done";
+export type PersistPreviewKind = "single" | "batch";
 export type AutoCategorizePresetTarget = "collections" | "diary";
 export type AutoCategorizeDiaryAction = "existingColumn" | "newColumn" | "autoColumns";
 export const AUTO_CATEGORIZE_RESULT_SCOPE_VERSION = 3;
@@ -101,6 +102,7 @@ interface AutoCategorizeState {
   resultScopeVersion: number;
   lastType: CategorizerType;
   lastStep: PersistStep;
+  lastPreviewKind: PersistPreviewKind;
   diskConfig: DiskConfig;
   hoursConfig: HoursConfig;
   genreConfig: GenreConfig;
@@ -194,6 +196,7 @@ const defaults: Omit<AutoCategorizeState, "set"> = {
   resultScopeVersion: AUTO_CATEGORIZE_RESULT_SCOPE_VERSION,
   lastType: "hours",
   lastStep: "choose",
+  lastPreviewKind: "single",
   diskConfig: DEFAULT_DISK_CONFIG,
   hoursConfig: DEFAULT_HOURS_CONFIG,
   genreConfig: DEFAULT_GENRE_CONFIG,
@@ -232,6 +235,7 @@ export function normalizeLoadedState(
     resultScopeVersion: AUTO_CATEGORIZE_RESULT_SCOPE_VERSION,
     lastType,
     lastStep: discardLegacyResult ? "choose" : (raw.lastStep ?? defaults.lastStep),
+    lastPreviewKind: discardLegacyResult ? "single" : (raw.lastPreviewKind === "batch" ? "batch" : "single"),
     lastResult: discardLegacyResult ? null : (raw.lastResult ?? null),
     customConfig: normalizeCustomAutoCatConfig(raw.customConfig),
     presets: Array.isArray(raw.presets)

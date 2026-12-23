@@ -2642,6 +2642,7 @@
   "auto.batch.builtInCount": "{count} intégrées sélectionnées",
   "auto.batch.toggleRule": "Inclure {name}",
   "auto.batch.diskSkipped": "Taille sur le disque ignorée : aucune bibliothèque Steam trouvée.",
+  "auto.batch.diskScanFailed": "Taille sur le disque ignorée : impossible d’analyser les bibliothèques Steam.",
   "deck.fetchProtonDb": "Charger ProtonDB",
   "detail.protondb.tooltip": "ProtonDB {tier} ({count} rapports) — ouvrir sur protondb.com",
   "detail.artwork.title": "Jaquette",

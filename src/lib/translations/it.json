@@ -2642,6 +2642,7 @@
   "auto.batch.builtInCount": "{count} integrate selezionate",
   "auto.batch.toggleRule": "Includi {name}",
   "auto.batch.diskSkipped": "Spazio su disco saltato: nessuna libreria Steam trovata.",
+  "auto.batch.diskScanFailed": "Spazio su disco saltato: impossibile scansionare le librerie Steam.",
   "deck.fetchProtonDb": "Recupera ProtonDB",
   "detail.protondb.tooltip": "ProtonDB {tier} ({count} segnalazioni) — apri su protondb.com",
   "detail.artwork.title": "Copertina",

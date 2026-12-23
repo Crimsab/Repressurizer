@@ -2642,6 +2642,7 @@
   "auto.batch.builtInCount": "Zaznaczono wbudowanych: {count}",
   "auto.batch.toggleRule": "Uwzględnij {name}",
   "auto.batch.diskSkipped": "Pominięto Rozmiar na dysku, ponieważ nie znaleziono bibliotek Steam.",
+  "auto.batch.diskScanFailed": "Pominięto Rozmiar na dysku, ponieważ nie udało się przeskanować bibliotek Steam.",
   "deck.fetchProtonDb": "Pobierz ProtonDB",
   "detail.protondb.tooltip": "ProtonDB {tier} ({count} raportów) — otwórz na protondb.com",
   "detail.artwork.title": "Okładka",

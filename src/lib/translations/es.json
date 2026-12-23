@@ -2642,6 +2642,7 @@
   "auto.batch.builtInCount": "{count} integradas seleccionadas",
   "auto.batch.toggleRule": "Incluir {name}",
   "auto.batch.diskSkipped": "Se omitió Tamaño en disco porque no se encontraron bibliotecas de Steam.",
+  "auto.batch.diskScanFailed": "Se omitió Tamaño en disco porque no se pudieron escanear las bibliotecas de Steam.",
   "deck.fetchProtonDb": "Obtener ProtonDB",
   "detail.protondb.tooltip": "ProtonDB {tier} ({count} informes) — abrir en protondb.com",
   "detail.artwork.title": "Portada",

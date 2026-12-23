@@ -2642,6 +2642,7 @@
   "auto.batch.builtInCount": "{count} built-in selected",
   "auto.batch.toggleRule": "Include {name}",
   "auto.batch.diskSkipped": "Size on disk was skipped because no Steam libraries were found.",
+  "auto.batch.diskScanFailed": "Size on disk was skipped because Steam libraries could not be scanned.",
   "deck.fetchProtonDb": "Fetch ProtonDB",
   "detail.protondb.tooltip": "ProtonDB {tier} ({count} reports) — open on protondb.com",
   "detail.artwork.title": "Artwork",
