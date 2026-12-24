@@ -143,20 +143,4 @@ describe("depressurizerAutoCatsToPresets", () => {
       },
     });
   });
-
-  it("keeps the prefix of an imported Metacritic rule", () => {
-    const presets = depressurizerAutoCatsToPresets(imported([
-      {
-        name: "Metacritic",
-        typeId: "AutoCatMetacritic",
-        normalizedType: "score",
-        prefix: "(Meta) ",
-        filter: null,
-        supported: true,
-        rawConfig: {},
-      },
-    ]));
-
-    expect(presets[0]).toMatchObject({ type: "score", config: { prefix: "(Meta) " } });
-  });
 });

@@ -147,7 +147,7 @@ function depressurizerAutoCatConfig(
     };
   }
   if (type === "score") {
-    return { prefix };
+    return {};
   }
   if (type === "rating") {
     const config: SteamRatingConfig = {
