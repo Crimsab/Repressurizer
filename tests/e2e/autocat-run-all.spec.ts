@@ -250,3 +250,41 @@ test("Run all chooser wraps cleanly on narrow mobile viewports", async ({ page }
   expect(overflow).toBeLessThanOrEqual(1);
   await page.screenshot({ path: testInfo.outputPath("autocat-run-all-mobile.png") });
 });
+
+test("reopens on the chooser unless a computed preview is waiting", async ({ page }, testInfo) => {
+  await installTauriMock(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /All 11/ })).toBeVisible();
+
+  const openDialog = async () => {
+    await page.getByRole("button", { name: /Auto-Categorize/ }).click();
+    return page.getByRole("dialog", { name: "Auto-Categorize" });
+  };
+  const closeDialog = async () => {
+    await page.getByRole("dialog", { name: "Auto-Categorize" }).getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Auto-Categorize" })).toBeHidden();
+  };
+
+  let dialog = await openDialog();
+  await dialog.getByRole("button", { name: /^Custom rule/ }).click();
+  await expect(dialog.getByPlaceholder("Short RPG not in Backlog")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("autocat-configure-steps.png") });
+  await closeDialog();
+
+  dialog = await openDialog();
+  await expect(dialog.getByTestId("autocat-batch-panel")).toBeVisible();
+
+  await dialog.getByRole("button", { name: /^By Name/ }).click();
+  await dialog.getByRole("button", { name: "Choose", exact: true }).click();
+  await expect(dialog.getByTestId("autocat-batch-panel")).toBeVisible();
+
+  await dialog.getByTestId("autocat-builtin-check-name").check();
+  await dialog.getByRole("button", { name: "Run all 1", exact: true }).click();
+  await expect(dialog.getByText("Preview sort")).toBeVisible();
+  await closeDialog();
+
+  dialog = await openDialog();
+  await expect(dialog.getByText("Preview sort")).toBeVisible();
+  await dialog.getByRole("button", { name: "Choose", exact: true }).click();
+  await expect(dialog.getByTestId("autocat-batch-panel")).toBeVisible();
+});

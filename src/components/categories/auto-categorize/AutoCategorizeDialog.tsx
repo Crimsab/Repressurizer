@@ -220,12 +220,10 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   const releaseDatesTotal = useBackgroundFetchStore((s) => s.releaseDatesTotal);
   const { startDetailsFetch, startRatingsFetch, startStoreReleaseDateFetch } = useBackgroundFetchStore.getState();
 
-  // Local step — "fetch" isn't persisted; "done" resets to "choose" on reopen
-  const [step, setStep] = useState<Step>(() => {
-    if (initialTarget !== "collections") return "choose";
-    if (persist.lastStep === "done") return "choose";
-    return persist.lastStep;
-  });
+  // Reopen on the chooser, where Run all lives. Only a computed preview that was not applied is worth resuming.
+  const [step, setStep] = useState<Step>(() => (
+    initialTarget === "collections" && persist.lastStep === "preview" && persist.lastResult ? "preview" : "choose"
+  ));
   const [type, setType] = useState<CategorizerType>(initialTarget === "diary" ? "custom" : persist.lastType);
   const [diskConfig, setDiskConfig] = useState(persist.diskConfig);
   const diskScan = useDiskScan(type === "disk" && step === "configure");
@@ -1507,7 +1505,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
         </div>
 
         {/* Steps indicator */}
-        <StepBar step={step} />
+        <StepBar step={step} onChoose={() => gotoStep("choose")} />
 
         {/* Content */}
         <div className="min-h-0 flex-1 overflow-auto p-6">
@@ -1672,7 +1670,7 @@ const STEPS: { key: Step; labelKey: TranslationKey }[] = [
   { key: "done", labelKey: "auto.step.apply" },
 ];
 
-function StepBar({ step }: { step: Step }) {
+function StepBar({ step, onChoose }: { step: Step; onChoose: () => void }) {
   const t = useT();
   const shown = STEPS.filter((s) => s.key !== "fetch");
   const idx = shown.findIndex((s) => s.key === step) !== -1
@@ -1681,23 +1679,35 @@ function StepBar({ step }: { step: Step }) {
 
   return (
     <div className="flex items-center gap-0 border-b border-repressurizer-border px-3 py-3 sm:px-6">
-      {shown.map((s, i) => (
-        <div key={s.key} className="flex items-center">
-          <div className={`flex items-center gap-1.5 text-xs font-medium ${
-            i < idx ? "text-repressurizer-accent" : i === idx ? "text-white" : "text-repressurizer-text-faint"
-          }`}>
+      {shown.map((s, i) => {
+        const className = `flex items-center gap-1.5 text-xs font-medium ${
+          i < idx ? "text-repressurizer-accent" : i === idx ? "text-white" : "text-repressurizer-text-faint"
+        }`;
+        const content = (
+          <>
             <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
               i < idx ? "bg-repressurizer-accent text-repressurizer-bg" : i === idx ? "bg-repressurizer-accent/20 text-repressurizer-accent ring-1 ring-repressurizer-accent" : "bg-repressurizer-surface-hover"
             }`}>
               {i < idx ? <Check size={10} weight="bold" /> : i + 1}
             </span>
             {t(s.labelKey)}
+          </>
+        );
+        return (
+          <div key={s.key} className="flex items-center">
+            {s.key === "choose" && (step === "configure" || step === "preview") ? (
+              <button type="button" onClick={onChoose} className={`btn-press focus-ring rounded-md hover:underline ${className}`}>
+                {content}
+              </button>
+            ) : (
+              <div className={className}>{content}</div>
+            )}
+            {i < shown.length - 1 && (
+              <div className={`mx-1 h-px w-3 sm:mx-3 sm:w-8 ${i < idx ? "bg-repressurizer-accent/40" : "bg-repressurizer-border-subtle"}`} />
+            )}
           </div>
-          {i < shown.length - 1 && (
-            <div className={`mx-1 h-px w-3 sm:mx-3 sm:w-8 ${i < idx ? "bg-repressurizer-accent/40" : "bg-repressurizer-border-subtle"}`} />
-          )}
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
