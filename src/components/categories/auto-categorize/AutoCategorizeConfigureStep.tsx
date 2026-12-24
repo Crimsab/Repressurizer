@@ -4,7 +4,6 @@ import {
   CopySimple,
   FloppyDisk,
   Plus,
-  Warning,
 } from "@phosphor-icons/react";
 import type { CustomAutoCatConfigV1 } from "../../../lib/customAutoCategorize";
 import type {
@@ -41,6 +40,7 @@ import {
   YearConfigForm,
 } from "./AutoCategorizeBasicForms";
 import { SteamRatingConfigForm } from "./SteamRatingConfigForm";
+import { StepLayout } from "./AutoCategorizeStepLayout";
 
 export function ConfigureStep({
   type, diskConfig, setDiskConfig, diskScan, hoursConfig, setHoursConfig, genreConfig, setGenreConfig,
@@ -85,6 +85,30 @@ export function ConfigureStep({
   const t = useT();
   const diskBlocked = type === "disk" && (!diskScan.inventory || !!diskConfigError(diskConfig, diskScan.inventory));
   return (
+    <StepLayout error={error} footer={(
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button onClick={onBack} className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-repressurizer-border px-4 py-2 text-sm text-repressurizer-text-muted transition-colors hover:text-white hover:bg-repressurizer-surface-hover">
+          <ArrowLeft size={14} />
+          {t("auto.back")}
+        </button>
+        <div className="ml-auto flex items-center gap-2">
+          {cachedOnlyAvailable && (
+            <button
+              onClick={onCachedOnly}
+              className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-repressurizer-border bg-repressurizer-surface px-4 py-2 text-sm font-medium text-repressurizer-text-muted transition-colors hover:border-repressurizer-accent hover:text-repressurizer-accent"
+              title={t("auto.cachedOnlyTooltip", { count: cachedOnlyMissingCount })}
+            >
+              <CopySimple size={14} />
+              {t("auto.runCachedOnly")}
+            </button>
+          )}
+          <button disabled={diskBlocked} onClick={onNext} className="btn-press disabled:opacity-50 inline-flex items-center gap-1.5 rounded-xl bg-repressurizer-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover">
+            {t("auto.run")}
+            <ArrowRight size={14} />
+          </button>
+        </div>
+      </div>
+    )}>
     <div className="space-y-5">
       <div className="rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg px-4 py-3">
         <div className="mb-1.5 flex items-center justify-between gap-3">
@@ -121,13 +145,6 @@ export function ConfigureStep({
           </button>
         </div>
       </div>
-
-      {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-repressurizer-danger/20 bg-repressurizer-danger/8 p-3 text-sm text-repressurizer-danger">
-          <Warning size={16} weight="fill" />
-          {error}
-        </div>
-      )}
 
       {type === "disk" && <DiskConfigForm config={diskConfig} onChange={setDiskConfig} scan={diskScan} />}
       {type === "hours" && <HoursConfigForm config={hoursConfig} onChange={setHoursConfig} />}
@@ -167,30 +184,8 @@ export function ConfigureStep({
           <p className="mt-3 text-repressurizer-text-faint">{t("auto.metacriticSkipped")}</p>
         </div>
       )}
-
-      <div className="flex justify-between pt-2">
-        <button onClick={onBack} className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-repressurizer-border px-4 py-2 text-sm text-repressurizer-text-muted transition-colors hover:text-white hover:bg-repressurizer-surface-hover">
-          <ArrowLeft size={14} />
-          {t("auto.back")}
-        </button>
-        <div className="flex items-center gap-2">
-          {cachedOnlyAvailable && (
-            <button
-              onClick={onCachedOnly}
-              className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-repressurizer-border bg-repressurizer-surface px-4 py-2 text-sm font-medium text-repressurizer-text-muted transition-colors hover:border-repressurizer-accent hover:text-repressurizer-accent"
-              title={t("auto.cachedOnlyTooltip", { count: cachedOnlyMissingCount })}
-            >
-              <CopySimple size={14} />
-              {t("auto.runCachedOnly")}
-            </button>
-          )}
-          <button disabled={diskBlocked} onClick={onNext} className="btn-press disabled:opacity-50 inline-flex items-center gap-1.5 rounded-xl bg-repressurizer-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover">
-            {t("auto.run")}
-            <ArrowRight size={14} />
-          </button>
-        </div>
-      </div>
     </div>
+    </StepLayout>
   );
 }
 

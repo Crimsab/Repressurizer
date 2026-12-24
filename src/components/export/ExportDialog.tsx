@@ -370,17 +370,6 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
 
         <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[1fr_1.12fr]">
           <div className="space-y-5 border-b border-repressurizer-border p-6 lg:border-b-0 lg:border-r">
-            {status !== "idle" && (
-              <div className={`flex items-center gap-2 rounded-xl border p-3 text-sm ${
-                status === "success"
-                  ? "border-repressurizer-success/20 bg-repressurizer-success/8 text-repressurizer-success"
-                  : "border-repressurizer-danger/20 bg-repressurizer-danger/8 text-repressurizer-danger"
-              }`}>
-                {status === "success" ? <CheckCircle size={16} weight="fill" /> : <Warning size={16} weight="fill" />}
-                {statusMsg}
-              </div>
-            )}
-
             <section>
               <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-repressurizer-text-faint">
                 {t("export.what")}
@@ -762,18 +751,29 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
                 </p>
               )}
             </section>
-
+          </div>
+        </div>
+        <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-repressurizer-border py-3 pl-6 pr-10">
+            {status !== "idle" && (
+              <div role={status === "error" ? "alert" : "status"} className={`flex min-w-0 items-center gap-2 rounded-xl border px-3 py-2 text-sm ${
+                status === "success"
+                  ? "border-repressurizer-success/20 bg-repressurizer-success/8 text-repressurizer-success"
+                  : "border-repressurizer-danger/20 bg-repressurizer-danger/8 text-repressurizer-danger"
+              }`}>
+                {status === "success" ? <CheckCircle size={16} weight="fill" /> : <Warning size={16} weight="fill" />}
+                {statusMsg}
+              </div>
+            )}
             <button
               type="button"
               onClick={() => void handleExport()}
               disabled={categoryDisabled || pickDisabled || categorySelectionDisabled || status === "success" || (canCustomizeRows && preview.gameCount === 0)}
-              className="btn-press flex w-full items-center justify-center gap-2 rounded-xl bg-repressurizer-accent py-3 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="btn-press ml-auto inline-flex shrink-0 items-center gap-2 rounded-xl bg-repressurizer-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Export size={16} weight="bold" />
               {t("export.button")}
             </button>
-          </div>
-        </div>
+        </footer>
           </>
         )}
       </ResizableDialogPanel>
