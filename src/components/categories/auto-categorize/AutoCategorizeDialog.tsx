@@ -220,12 +220,10 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   const releaseDatesTotal = useBackgroundFetchStore((s) => s.releaseDatesTotal);
   const { startDetailsFetch, startRatingsFetch, startStoreReleaseDateFetch } = useBackgroundFetchStore.getState();
 
-  // Local step — "fetch" isn't persisted; "done" resets to "choose" on reopen
-  const [step, setStep] = useState<Step>(() => {
-    if (initialTarget !== "collections") return "choose";
-    if (persist.lastStep === "done") return "choose";
-    return persist.lastStep;
-  });
+  // Reopen on the chooser, where Run all lives. Only a computed preview that was not applied is worth resuming.
+  const [step, setStep] = useState<Step>(() => (
+    initialTarget === "collections" && persist.lastStep === "preview" && persist.lastResult ? "preview" : "choose"
+  ));
   const [type, setType] = useState<CategorizerType>(initialTarget === "diary" ? "custom" : persist.lastType);
   const [diskConfig, setDiskConfig] = useState(persist.diskConfig);
   const diskScan = useDiskScan(type === "disk" && step === "configure");
@@ -254,6 +252,11 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   const targetRef = useRef<AutoCategorizeTarget>(target);
   targetRef.current = target;
   const batchRunTokenRef = useRef(0);
+  const singleRunTokenRef = useRef(0);
+  // A rule that was run but not saved used to reopen on Configure; the first Custom rule click brings it back.
+  const resumeCustomRuleRef = useRef(
+    initialTarget === "collections" && persist.lastStep === "configure" && persist.lastType === "custom"
+  );
   const attemptedBatchFetchKindsRef = useRef<Set<FetchKind>>(new Set());
   useEffect(() => () => {
     batchRunTokenRef.current += 1;
@@ -405,9 +408,17 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     if (s !== "fetch") persist.set({ lastStep: s });
   };
 
+  // Leaving a rule abandons its run, so a late result cannot pull the user back to the preview.
+  const returnToChoose = () => {
+    singleRunTokenRef.current += 1;
+    gotoStep("choose");
+  };
+
   const changeTarget = (nextTarget: AutoCategorizeTarget) => {
     if (nextTarget === target) return;
     batchRunTokenRef.current += 1;
+    singleRunTokenRef.current += 1;
+    resumeCustomRuleRef.current = false;
     attemptedBatchFetchKindsRef.current.clear();
     setPendingPresetRun(null);
     setWaitingForFetch(false);
@@ -441,7 +452,8 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     setType(t);
     setPresetName("");
     setLoadedPresetId(null);
-    if (t === "custom") setCustomConfig(cloneDefaultCustomConfig());
+    if (t === "custom" && !resumeCustomRuleRef.current) setCustomConfig(cloneDefaultCustomConfig());
+    resumeCustomRuleRef.current = false;
     persist.set({ lastType: t });
     gotoStep("configure");
   };
@@ -498,6 +510,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   };
 
   const handleLoadPreset = (preset: AutoCategorizePreset) => {
+    resumeCustomRuleRef.current = false;
     setType(preset.type);
     applyPresetConfig(preset);
     if (preset.target) setTarget(preset.target);
@@ -854,6 +867,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
   const handleConfigure = async () => {
     if (guardIncompleteCustomConditions()) return;
+    const runToken = ++singleRunTokenRef.current;
     persist.set({
       diskConfig,
       hoursConfig,
@@ -871,7 +885,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
     // HLTB categorizer: no fetch needed, runs directly
     if (type === "hltb") {
-      await runCategorizer();
+      await runCategorizer({ runToken });
       return;
     }
 
@@ -879,6 +893,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
     if (type === "rating" || categorizerNeedsRatings(type, config)) {
       const currentRatings = await ensureSteamRatingsHydrated();
+      if (singleRunTokenRef.current !== runToken) return;
       const missing = type === "custom"
         ? customRatingIdsNeedingFetch(normalizeCustomAutoCatConfig(config), games, currentRatings)
         : steamRatingIdsNeedingFetch(games, currentRatings);
@@ -938,11 +953,12 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
       }
     }
 
-    await runCategorizer();
+    await runCategorizer({ runToken });
   };
 
   const handleConfigureCachedOnly = async () => {
     if (guardIncompleteCustomConditions()) return;
+    const runToken = ++singleRunTokenRef.current;
     persist.set({
       diskConfig,
       hoursConfig,
@@ -969,6 +985,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     const currentRatings = needsRatings
       ? await ensureSteamRatingsHydrated()
       : ratings;
+    if (singleRunTokenRef.current !== runToken) return;
     if (needsRatings && ratingIdsReady(games, currentRatings).length === 0) {
       setRunError(t("auto.cachedOnlyNoMetadata"));
       return;
@@ -981,7 +998,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
           ? customRatingIdsNeedingFetch(normalizeCustomAutoCatConfig(config), games, currentRatings).length
           : steamRatingIdsNeedingFetch(games, currentRatings).length)
       : 0;
-    await runCategorizer({ cachedOnly: true, skippedDetails });
+    await runCategorizer({ cachedOnly: true, skippedDetails, runToken });
   };
 
   const runCategorizerConfig = useCallback(async (
@@ -1131,12 +1148,16 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   }, [diskScan.inventory, t, collections, details, detailsCacheMaxAgeDays, diaryEntries, diaryJournal, diaryPages, gameStatuses, games, hltbData, ignoredHltbFails, hltbTimeMode, userReviews]);
 
   const runCategorizer = useCallback(async (
-    options: { cachedOnly?: boolean; skippedDetails?: number } = {}
+    options: { cachedOnly?: boolean; skippedDetails?: number; runToken?: number } = {}
   ) => {
+    const runToken = options.runToken ?? ++singleRunTokenRef.current;
+    const isStale = () => singleRunTokenRef.current !== runToken;
+    if (isStale()) return;
     setRunError("");
     try {
       const config = currentConfig();
       const rawResult = await runCategorizerConfig(type, config, options);
+      if (isStale()) return;
       const categorizedResult = options.cachedOnly
         ? rawResult
         : withExpectedAutoCategories(rawResult, type, config);
@@ -1161,6 +1182,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
       persist.set({ lastResult: res, lastPreviewKind: "single" });
       gotoStep("preview");
     } catch (e) {
+      if (isStale()) return;
       setRunError(t("auto.categorizationFailed", { error: String(e) }));
       gotoStep("configure");
     }
@@ -1507,7 +1529,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
         </div>
 
         {/* Steps indicator */}
-        <StepBar step={step} />
+        <StepBar step={step} onChoose={returnToChoose} />
 
         {/* Content */}
         <div className="min-h-0 flex-1 overflow-auto p-6">
@@ -1555,7 +1577,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
               onNewRule={handleNewCustomRule}
               loadedPresetId={loadedPresetId}
               error={runError}
-              onBack={() => gotoStep("choose")}
+              onBack={returnToChoose}
               onNext={handleConfigure}
               onCachedOnly={handleConfigureCachedOnly}
               cachedOnlyAvailable={
@@ -1672,7 +1694,7 @@ const STEPS: { key: Step; labelKey: TranslationKey }[] = [
   { key: "done", labelKey: "auto.step.apply" },
 ];
 
-function StepBar({ step }: { step: Step }) {
+function StepBar({ step, onChoose }: { step: Step; onChoose: () => void }) {
   const t = useT();
   const shown = STEPS.filter((s) => s.key !== "fetch");
   const idx = shown.findIndex((s) => s.key === step) !== -1
@@ -1681,23 +1703,35 @@ function StepBar({ step }: { step: Step }) {
 
   return (
     <div className="flex items-center gap-0 border-b border-repressurizer-border px-3 py-3 sm:px-6">
-      {shown.map((s, i) => (
-        <div key={s.key} className="flex items-center">
-          <div className={`flex items-center gap-1.5 text-xs font-medium ${
-            i < idx ? "text-repressurizer-accent" : i === idx ? "text-white" : "text-repressurizer-text-faint"
-          }`}>
+      {shown.map((s, i) => {
+        const className = `flex items-center gap-1.5 text-xs font-medium ${
+          i < idx ? "text-repressurizer-accent" : i === idx ? "text-white" : "text-repressurizer-text-faint"
+        }`;
+        const content = (
+          <>
             <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
               i < idx ? "bg-repressurizer-accent text-repressurizer-bg" : i === idx ? "bg-repressurizer-accent/20 text-repressurizer-accent ring-1 ring-repressurizer-accent" : "bg-repressurizer-surface-hover"
             }`}>
               {i < idx ? <Check size={10} weight="bold" /> : i + 1}
             </span>
             {t(s.labelKey)}
+          </>
+        );
+        return (
+          <div key={s.key} className="flex items-center">
+            {s.key === "choose" && (step === "configure" || step === "preview") ? (
+              <button type="button" onClick={onChoose} className={`btn-press focus-ring rounded-md hover:underline ${className}`}>
+                {content}
+              </button>
+            ) : (
+              <div className={className}>{content}</div>
+            )}
+            {i < shown.length - 1 && (
+              <div className={`mx-1 h-px w-3 sm:mx-3 sm:w-8 ${i < idx ? "bg-repressurizer-accent/40" : "bg-repressurizer-border-subtle"}`} />
+            )}
           </div>
-          {i < shown.length - 1 && (
-            <div className={`mx-1 h-px w-3 sm:mx-3 sm:w-8 ${i < idx ? "bg-repressurizer-accent/40" : "bg-repressurizer-border-subtle"}`} />
-          )}
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

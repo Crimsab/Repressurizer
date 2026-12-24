@@ -250,3 +250,102 @@ test("Run all chooser wraps cleanly on narrow mobile viewports", async ({ page }
   expect(overflow).toBeLessThanOrEqual(1);
   await page.screenshot({ path: testInfo.outputPath("autocat-run-all-mobile.png") });
 });
+
+test("reopens on the chooser unless a computed preview is waiting", async ({ page }, testInfo) => {
+  await installTauriMock(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /All 11/ })).toBeVisible();
+
+  const openDialog = async () => {
+    await page.getByRole("button", { name: /Auto-Categorize/ }).click();
+    return page.getByRole("dialog", { name: "Auto-Categorize" });
+  };
+  const closeDialog = async () => {
+    await page.getByRole("dialog", { name: "Auto-Categorize" }).getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Auto-Categorize" })).toBeHidden();
+  };
+
+  let dialog = await openDialog();
+  await dialog.getByRole("button", { name: /^Custom rule/ }).click();
+  await expect(dialog.getByPlaceholder("Short RPG not in Backlog")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("autocat-configure-steps.png") });
+  await closeDialog();
+
+  dialog = await openDialog();
+  await expect(dialog.getByTestId("autocat-batch-panel")).toBeVisible();
+
+  await dialog.getByRole("button", { name: /^By Name/ }).click();
+  await dialog.getByRole("button", { name: "Choose", exact: true }).click();
+  await expect(dialog.getByTestId("autocat-batch-panel")).toBeVisible();
+
+  await dialog.getByTestId("autocat-builtin-check-name").check();
+  await dialog.getByRole("button", { name: "Run all 1", exact: true }).click();
+  await expect(dialog.getByText("Preview sort")).toBeVisible();
+  await closeDialog();
+
+  dialog = await openDialog();
+  await expect(dialog.getByText("Preview sort")).toBeVisible();
+  await dialog.getByRole("button", { name: "Choose", exact: true }).click();
+  await expect(dialog.getByTestId("autocat-batch-panel")).toBeVisible();
+});
+
+test("brings back a custom rule that was run but not saved", async ({ page }) => {
+  await installTauriMock(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: /Auto-Categorize/ }).click();
+  let dialog = page.getByRole("dialog", { name: "Auto-Categorize" });
+  await dialog.getByRole("button", { name: /^Custom rule/ }).click();
+  await dialog.getByPlaceholder("Short RPG not in Backlog").fill("Weekend picks");
+  await dialog.getByRole("button", { name: "Title starts" }).click();
+  await dialog.locator('input[value="A"]').fill("H");
+  await dialog.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(dialog.getByText("Preview sort")).toBeVisible();
+  await dialog.getByRole("button", { name: "Back", exact: true }).click();
+  const category = dialog.getByPlaceholder("Short RPG not in Backlog");
+  const ruleName = await category.inputValue();
+  expect(ruleName).not.toBe("");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+
+  await page.getByRole("button", { name: /Auto-Categorize/ }).click();
+  dialog = page.getByRole("dialog", { name: "Auto-Categorize" });
+  await expect(dialog.getByTestId("autocat-batch-panel")).toBeVisible();
+  await dialog.getByRole("button", { name: /^Custom rule/ }).click();
+  await expect(category).toHaveValue(ruleName);
+  await expect(dialog.locator('input[value="H"]')).toBeVisible();
+
+  await dialog.getByRole("button", { name: "New rule" }).click();
+  await expect(category).toHaveValue("");
+});
+
+test("a run left behind for Choose does not reopen its preview", async ({ page }) => {
+  await installTauriMock(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /All 11/ })).toBeVisible();
+  await page.evaluate(() => {
+    const scope = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, ...rest: unknown[]) => Promise<unknown> };
+      releaseRun?: () => void;
+      runSettled?: boolean;
+    };
+    const original = scope.__TAURI_INTERNALS__.invoke;
+    scope.__TAURI_INTERNALS__.invoke = async (command, ...rest) => {
+      if (command !== "run_name_categorizer") return original(command, ...rest);
+      await new Promise<void>((resolve) => { scope.releaseRun = resolve; });
+      const result = await original(command, ...rest);
+      setTimeout(() => { scope.runSettled = true; }, 100);
+      return result;
+    };
+  });
+
+  await page.getByRole("button", { name: /Auto-Categorize/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Auto-Categorize" });
+  await dialog.getByRole("button", { name: /^By Name/ }).click();
+  await dialog.getByRole("button", { name: "Run", exact: true }).click();
+  await page.waitForFunction(() => "releaseRun" in window);
+  await dialog.getByRole("button", { name: "Choose", exact: true }).click();
+  await page.evaluate(() => (window as unknown as { releaseRun: () => void }).releaseRun());
+  await page.waitForFunction(() => (window as unknown as { runSettled?: boolean }).runSettled === true);
+
+  await expect(dialog.getByTestId("autocat-batch-panel")).toBeVisible();
+  await expect(dialog.getByText("Preview sort")).toBeHidden();
+});

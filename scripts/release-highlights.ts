@@ -1,4 +1,6 @@
 const RELEASE_HIGHLIGHTS: Record<string, string> = {
+  "1.2.1":
+    "Auto-Categorize now opens on the Choose step, so Saved AutoCats and Run all are always the first thing you see. A computed preview you have not applied yet still reopens, and you can click Choose at the top to go back from a rule or a preview.",
   "1.2.0":
     "Always-visible Run all batch controls in the AutoCat chooser. Select any combination of built-in and saved rules (or click Select all), toggle saved rules on or off without deleting them, keep presets scoped to Steam collections or Diary, and return straight to the chooser from batch previews.",
   "1.1.0":
