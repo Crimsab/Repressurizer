@@ -40,6 +40,7 @@ pub fn run_score_categorizer(
     game_details: Vec<GameDetails>,
     use_default: bool,
     config: Option<score::ScoreConfig>,
+    prefix: Option<String>,
 ) -> CategorizeResult {
     let game_scores: Vec<GameScore> = game_details
         .into_iter()
@@ -52,11 +53,14 @@ pub fn run_score_categorizer(
         })
         .collect();
 
-    let cfg = if use_default {
+    let mut cfg = if use_default {
         score::ScoreConfig::steam_metacritic_default()
     } else {
         config.unwrap_or_else(score::ScoreConfig::steam_metacritic_default)
     };
+    if prefix.is_some() {
+        cfg.prefix = prefix;
+    }
 
     score::categorize_by_score(&game_scores, &cfg)
 }
@@ -99,4 +103,36 @@ pub fn run_name_categorizer(
     config: metadata::NameConfig,
 ) -> CategorizeResult {
     metadata::categorize_by_name(&games, &config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn details(app_id: u64, score: Option<u32>) -> GameDetails {
+        serde_json::from_value(serde_json::json!({
+            "app_id": app_id,
+            "name": format!("Game {app_id}"),
+            "genres": [],
+            "categories": [],
+            "metacritic_score": score,
+            "developers": [],
+            "publishers": [],
+            "platforms": { "windows": true, "mac": false, "linux": false },
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn default_metacritic_categories_use_the_requested_prefix() {
+        let games = vec![details(1, Some(95)), details(2, Some(20)), details(3, None)];
+        let result = run_score_categorizer(games.clone(), true, None, Some("(Meta) ".into()));
+        assert_eq!(result.assignments["(Meta) Must-Play"], vec![1]);
+        assert_eq!(result.assignments["(Meta) Poor"], vec![2]);
+        assert_eq!(result.assignments.len(), 2);
+
+        let plain = run_score_categorizer(games, true, None, None);
+        assert_eq!(plain.assignments["Must-Play"], vec![1]);
+        assert_eq!(plain.assignments["Poor"], vec![2]);
+    }
 }

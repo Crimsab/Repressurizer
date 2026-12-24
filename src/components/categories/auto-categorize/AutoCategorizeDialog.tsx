@@ -91,6 +91,7 @@ import {
   type HoursConfig,
   type GenreConfig,
   type TagsConfig,
+  type ScoreConfig,
   type YearConfig,
   type DevPubConfig,
   type FlagsConfig,
@@ -231,6 +232,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   const [genreConfig, setGenreConfig] = useState<GenreConfig>(persist.genreConfig);
   const [tagsConfig, setTagsConfig] = useState<TagsConfig>(persist.tagsConfig);
   const [yearConfig, setYearConfig] = useState<YearConfig>(persist.yearConfig);
+  const [scoreConfig, setScoreConfig] = useState<ScoreConfig>(persist.scoreConfig);
   const [devPubConfig, setDevPubConfig] = useState<DevPubConfig>(persist.devPubConfig);
   const [flagsConfig, setFlagsConfig] = useState<FlagsConfig>(persist.flagsConfig);
   const [languageConfig, setLanguageConfig] = useState<LanguageConfig>(persist.languageConfig);
@@ -475,6 +477,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     if (type === "genre") return genreConfig;
     if (type === "tags") return tagsConfig;
     if (type === "year") return yearConfig;
+    if (type === "score") return scoreConfig;
     if (type === "devpub") return devPubConfig;
     if (type === "flags") return flagsConfig;
     if (type === "language") return languageConfig;
@@ -484,7 +487,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     if (type === "hltb") return hltbConfig;
     if (type === "custom") return customConfig;
     return {};
-  }, [type, diskConfig, hoursConfig, genreConfig, tagsConfig, yearConfig, devPubConfig, flagsConfig, languageConfig, platformConfig, nameConfig, ratingConfig, hltbConfig, customConfig]);
+  }, [type, diskConfig, hoursConfig, genreConfig, tagsConfig, yearConfig, scoreConfig, devPubConfig, flagsConfig, languageConfig, platformConfig, nameConfig, ratingConfig, hltbConfig, customConfig]);
 
   useEffect(() => {
     if (step === "preview" && result && previewRules.length === 0) {
@@ -499,6 +502,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     if (preset.type === "genre") setGenreConfig(config as unknown as GenreConfig);
     if (preset.type === "tags") setTagsConfig(config as unknown as TagsConfig);
     if (preset.type === "year") setYearConfig(config as unknown as YearConfig);
+    if (preset.type === "score") setScoreConfig(config as ScoreConfig);
     if (preset.type === "devpub") setDevPubConfig(config as unknown as DevPubConfig);
     if (preset.type === "flags") setFlagsConfig(config as unknown as FlagsConfig);
     if (preset.type === "language") setLanguageConfig(config as unknown as LanguageConfig);
@@ -561,7 +565,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     platform: persist.platformConfig,
     name: persist.nameConfig,
     rating: persist.ratingConfig ?? DEFAULT_STEAM_RATING_CONFIG,
-    score: {},
+    score: persist.scoreConfig,
     hltb: { ...DEFAULT_HLTB_CONFIG, hltb_time_mode: hltbTimeMode },
   }), [
     hltbTimeMode,
@@ -576,6 +580,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     persist.ratingConfig,
     persist.tagsConfig,
     persist.yearConfig,
+    persist.scoreConfig,
   ]);
 
   const batchQueue = useMemo(
@@ -874,6 +879,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
       genreConfig,
       tagsConfig,
       yearConfig,
+      scoreConfig,
       devPubConfig,
       flagsConfig,
       languageConfig,
@@ -965,6 +971,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
       genreConfig,
       tagsConfig,
       yearConfig,
+      scoreConfig,
       devPubConfig,
       flagsConfig,
       languageConfig,
@@ -1144,7 +1151,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
         .map((game) => game.appid));
     }
 
-    return withProcessedAppIds(await runScoreCategorizer(allDetails, true), allDetails.map((detail) => detail.app_id));
+    return withProcessedAppIds(await runScoreCategorizer(allDetails, config as ScoreConfig), allDetails.map((detail) => detail.app_id));
   }, [diskScan.inventory, t, collections, details, detailsCacheMaxAgeDays, diaryEntries, diaryJournal, diaryPages, gameStatuses, games, hltbData, ignoredHltbFails, hltbTimeMode, userReviews]);
 
   const runCategorizer = useCallback(async (
@@ -1196,6 +1203,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     genreConfig,
     tagsConfig,
     yearConfig,
+    scoreConfig,
     devPubConfig,
     flagsConfig,
     languageConfig,
@@ -1595,6 +1603,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
               genreConfig={genreConfig} setGenreConfig={setGenreConfig}
               tagsConfig={tagsConfig} setTagsConfig={setTagsConfig}
               yearConfig={yearConfig} setYearConfig={setYearConfig}
+              scoreConfig={scoreConfig} setScoreConfig={setScoreConfig}
               devPubConfig={devPubConfig} setDevPubConfig={setDevPubConfig}
               flagsConfig={flagsConfig} setFlagsConfig={setFlagsConfig}
               languageConfig={languageConfig} setLanguageConfig={setLanguageConfig}

@@ -16,6 +16,7 @@ import type {
   PlatformConfig,
   SteamRatingConfig,
   TagsConfig,
+  ScoreConfig,
   YearConfig,
 } from "../../../lib/tauri";
 import type { SteamCollection } from "../../../lib/types";
@@ -36,6 +37,7 @@ import {
   LanguageConfigForm,
   NameConfigForm,
   PlatformConfigForm,
+  PrefixInput,
   TagsConfigForm,
   YearConfigForm,
 } from "./AutoCategorizeBasicForms";
@@ -44,7 +46,7 @@ import { StepLayout } from "./AutoCategorizeStepLayout";
 
 export function ConfigureStep({
   type, diskConfig, setDiskConfig, diskScan, hoursConfig, setHoursConfig, genreConfig, setGenreConfig,
-  tagsConfig, setTagsConfig, yearConfig, setYearConfig,
+  tagsConfig, setTagsConfig, yearConfig, setYearConfig, scoreConfig, setScoreConfig,
   devPubConfig, setDevPubConfig, flagsConfig, setFlagsConfig,
   languageConfig, setLanguageConfig,
   platformConfig, setPlatformConfig, nameConfig, setNameConfig,
@@ -59,6 +61,7 @@ export function ConfigureStep({
   genreConfig: GenreConfig; setGenreConfig: (c: GenreConfig) => void;
   tagsConfig: TagsConfig; setTagsConfig: (c: TagsConfig) => void;
   yearConfig: YearConfig; setYearConfig: (c: YearConfig) => void;
+  scoreConfig: ScoreConfig; setScoreConfig: (c: ScoreConfig) => void;
   devPubConfig: DevPubConfig; setDevPubConfig: (c: DevPubConfig) => void;
   flagsConfig: FlagsConfig; setFlagsConfig: (c: FlagsConfig) => void;
   languageConfig: LanguageConfig; setLanguageConfig: (c: LanguageConfig) => void;
@@ -165,6 +168,8 @@ export function ConfigureStep({
         </div>
       )}
       {type === "score" && (
+        <div className="space-y-4">
+        <PrefixInput value={scoreConfig.prefix ?? ""} onChange={(prefix) => setScoreConfig({ ...scoreConfig, prefix })} />
         <div className="rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg p-4 text-sm text-repressurizer-text-muted">
           <p className="font-medium text-repressurizer-text mb-2">{t("auto.metacriticBuckets")}</p>
           <div className="space-y-1.5 text-xs">
@@ -175,13 +180,14 @@ export function ConfigureStep({
               { name: "Mixed", range: "40-59" },
               { name: "Poor", range: "0-39" },
             ].map((r) => (
-              <div key={r.name} className="flex justify-between">
-                <span className="text-repressurizer-text">{r.name}</span>
+              <div key={r.name} className="flex justify-between gap-3">
+                <span className="min-w-0 break-words text-repressurizer-text">{scoreConfig.prefix}{r.name}</span>
                 <span className="font-mono text-repressurizer-accent">{r.range}</span>
               </div>
             ))}
           </div>
           <p className="mt-3 text-repressurizer-text-faint">{t("auto.metacriticSkipped")}</p>
+        </div>
         </div>
       )}
     </div>

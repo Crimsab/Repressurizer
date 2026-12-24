@@ -186,6 +186,13 @@ describe("expectedAutoCategoryNames", () => {
       "Mixed",
       "Poor",
     ]);
+    expect(expectedAutoCategoryNames("score", { prefix: "(Meta) " })).toEqual([
+      "(Meta) Must-Play",
+      "(Meta) Great",
+      "(Meta) Good",
+      "(Meta) Mixed",
+      "(Meta) Poor",
+    ]);
     expect(expectedAutoCategoryNames("rating", { prefix: "Steam: " })).toEqual([
       "Steam: Overwhelmingly Positive",
       "Steam: Very Positive",

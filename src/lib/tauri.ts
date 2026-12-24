@@ -471,6 +471,11 @@ export interface YearConfig {
   unknown_text?: string;
 }
 
+/** Metacritic buckets are fixed; only the category prefix is configurable. */
+export interface ScoreConfig {
+  prefix?: string;
+}
+
 export interface DevPubConfig {
   prefix?: string;
   include_developers: boolean;
@@ -699,12 +704,13 @@ export async function fetchFamilyLibrary(
 
 export async function runScoreCategorizer(
   gameDetails: GameDetails[],
-  useDefault: boolean
+  config: ScoreConfig
 ): Promise<CategorizeResult> {
   return invoke<CategorizeResult>("run_score_categorizer", {
     gameDetails,
-    useDefault,
+    useDefault: true,
     config: null,
+    prefix: config.prefix || null,
   });
 }
 

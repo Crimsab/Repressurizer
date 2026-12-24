@@ -15,6 +15,16 @@ describe("sortAutoCategorizePreviewEntries", () => {
     expect(entries.map(([name]) => name)).toEqual(["A", "B", "C"]);
   });
 
+  it.each(["", "(Meta) "])("sorts Metacritic buckets best to worst with prefix '%s'", (prefix) => {
+    const entries = sortAutoCategorizePreviewEntries(
+      { [`${prefix}Poor`]: [1], [`${prefix}Good`]: [2], [`${prefix}Must-Play`]: [3] },
+      "natural",
+      { type: "score", config: { prefix } }
+    );
+
+    expect(entries.map(([name]) => name)).toEqual([`${prefix}Must-Play`, `${prefix}Good`, `${prefix}Poor`]);
+  });
+
   it("sorts hours by configured bucket order", () => {
     const entries = sortAutoCategorizePreviewEntries(
       {

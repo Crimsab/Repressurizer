@@ -1100,7 +1100,8 @@ export async function installTauriMock(page: Page) {
                 (rule) => detail.metacritic_score! >= rule.min && detail.metacritic_score! <= rule.max,
               );
               if (!matched) continue;
-              assignments[matched.name] = [...(assignments[matched.name] ?? []), detail.app_id];
+              const categoryName = `${args?.prefix ?? ""}${matched.name}`;
+              assignments[categoryName] = [...(assignments[categoryName] ?? []), detail.app_id];
               gamesCategorized += 1;
             }
             return { assignments, games_processed: gameDetails.length, games_categorized: gamesCategorized };
