@@ -6,7 +6,7 @@ import type {
   NameConfig,
   SteamRatingConfig,
 } from "./tauri";
-import type { AutoCategorizeApplyType } from "./autoCategorizeApply";
+import { expectedAutoCategoryNames, type AutoCategorizeApplyType } from "./autoCategorizeApply";
 import { expectedSteamRatingCategoryNames } from "./steamRatings";
 
 export type PreviewSortMode = "count" | "name" | "natural";
@@ -68,8 +68,7 @@ function naturalRank(name: string, context: PreviewSortContext): { rank: number;
   }
 
   if (context.type === "score") {
-    const scoreOrder = ["Must-Play", "Great", "Good", "Mixed", "Poor"];
-    const index = scoreOrder.indexOf(name);
+    const index = expectedAutoCategoryNames("score", context.config).indexOf(name);
     return { rank: index >= 0 ? index : Number.MAX_SAFE_INTEGER, label: name };
   }
 

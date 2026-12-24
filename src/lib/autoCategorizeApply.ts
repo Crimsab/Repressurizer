@@ -5,6 +5,7 @@ import type {
   LanguageConfig,
   PlatformConfig,
   TagsConfig,
+  ScoreConfig,
   SteamRatingConfig,
 } from "./tauri";
 import type { CustomAutoCatConfigV1 } from "./customAutoCategorize";
@@ -136,7 +137,8 @@ export function expectedAutoCategoryNames(
   }
 
   if (type === "score") {
-    return ["Must-Play", "Great", "Good", "Mixed", "Poor"];
+    const prefix = (config as ScoreConfig | undefined)?.prefix;
+    return ["Must-Play", "Great", "Good", "Mixed", "Poor"].map((name) => prefixedName(prefix, name));
   }
 
   if (type === "rating") {

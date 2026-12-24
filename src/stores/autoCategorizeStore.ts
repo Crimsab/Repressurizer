@@ -9,6 +9,7 @@ import type {
   HoursConfig,
   GenreConfig,
   TagsConfig,
+  ScoreConfig,
   YearConfig,
   DevPubConfig,
   FlagsConfig,
@@ -63,6 +64,7 @@ export type AutoCategorizePresetConfig =
   | GenreConfig
   | TagsConfig
   | YearConfig
+  | ScoreConfig
   | DevPubConfig
   | FlagsConfig
   | LanguageConfig
@@ -108,6 +110,7 @@ interface AutoCategorizeState {
   genreConfig: GenreConfig;
   tagsConfig: TagsConfig;
   yearConfig: YearConfig;
+  scoreConfig: ScoreConfig;
   devPubConfig: DevPubConfig;
   flagsConfig: FlagsConfig;
   languageConfig: LanguageConfig;
@@ -150,6 +153,10 @@ export const DEFAULT_YEAR_CONFIG: YearConfig = {
   grouping: "None",
   include_unknown: false,
   unknown_text: "Unknown Year",
+};
+
+export const DEFAULT_SCORE_CONFIG: ScoreConfig = {
+  prefix: "",
 };
 
 export const DEFAULT_DEVPUB_CONFIG: DevPubConfig = {
@@ -202,6 +209,7 @@ const defaults: Omit<AutoCategorizeState, "set"> = {
   genreConfig: DEFAULT_GENRE_CONFIG,
   tagsConfig: DEFAULT_TAGS_CONFIG,
   yearConfig: DEFAULT_YEAR_CONFIG,
+  scoreConfig: DEFAULT_SCORE_CONFIG,
   devPubConfig: DEFAULT_DEVPUB_CONFIG,
   flagsConfig: DEFAULT_FLAGS_CONFIG,
   languageConfig: DEFAULT_LANGUAGE_CONFIG,

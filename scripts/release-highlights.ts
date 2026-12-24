@@ -1,4 +1,6 @@
 const RELEASE_HIGHLIGHTS: Record<string, string> = {
+  "1.3.0":
+    "Add a prefix to Metacritic categories in Auto-Categorize, such as (Meta) Good, so they sort next to your other prefixed categories. The prefix is remembered, used by Run all and saved rules, and read from imported Depressurizer profiles.",
   "1.2.2":
     "Back, Run and Apply in Auto-Categorize, and the Export button, now stay visible at the bottom of the dialog in small windows. If a rule cannot run, the reason appears right above the buttons.",
   "1.2.1":

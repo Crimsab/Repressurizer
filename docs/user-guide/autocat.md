@@ -17,6 +17,16 @@ or refresh Steam details before a tag rule; cached-only mode uses only tags that
 are already present. Missing tags are treated as missing metadata, not as an
 empty tag set that proves a game has no tags.
 
+## Category prefixes
+
+Most rules have an optional **Category prefix**. Use it to keep generated
+collections together in Steam's alphabetical list. For example, the prefix
+`(Meta) ` turns the Metacritic category **Good** into **(Meta) Good**. End the
+prefix with a space if you want one before the name.
+
+Changing a prefix creates new collections. Collections made with the old prefix
+stay as they are, so delete them once you no longer need them.
+
 ## Size on disk
 
 Choose **Steam collections** and **Size on disk**. Select **All Steam libraries**
