@@ -1,4 +1,6 @@
 const RELEASE_HIGHLIGHTS: Record<string, string> = {
+  "1.2.2":
+    "Back, Run and Apply in Auto-Categorize, and the Export button, now stay visible at the bottom of the dialog in small windows. If a rule cannot run, the reason appears right above the buttons.",
   "1.2.1":
     "Auto-Categorize now opens on the Choose step, so Saved AutoCats and Run all are always the first thing you see. A computed preview you have not applied yet still reopens, and you can click Choose at the top to go back from a rule or a preview.",
   "1.2.0":

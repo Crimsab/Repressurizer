@@ -23,6 +23,7 @@ import {
 import type { AutoCategorizeDiffRule } from "../../../lib/autoCategorizeDiff";
 import type { CategorizeResult, HltbData } from "../../../lib/tauri";
 import { useT } from "../../../lib/i18n";
+import { StepLayout } from "./AutoCategorizeStepLayout";
 import { describeRuleExpression, ruleSourceLabel } from "../../../lib/customRuleText";
 import { diaryGroupColumnLabel } from "../../../lib/diaryAutoCatNaming";
 import type { AutoCategorizeDiaryAction } from "../../../stores/autoCategorizeStore";
@@ -188,17 +189,45 @@ export function PreviewStep({
   };
 
   return (
+    <StepLayout error={error} footer={(
+      <>
+      {exportMessage && (
+        <p
+          role={exportMessage.error ? "alert" : "status"}
+          className={`text-xs ${
+            exportMessage.error ? "text-repressurizer-danger" : "text-repressurizer-success"
+          }`}
+        >
+          {exportMessage.text}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button onClick={onBack} className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-repressurizer-border px-4 py-2 text-sm text-repressurizer-text-muted transition-colors hover:text-white hover:bg-repressurizer-surface-hover">
+          <ArrowLeft size={14} /> {t("auto.back")}
+        </button>
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleExport()}
+            disabled={exporting}
+            className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-repressurizer-border px-4 py-2 text-sm text-repressurizer-text-muted transition-colors hover:bg-repressurizer-surface-hover hover:text-white disabled:opacity-50"
+          >
+            <DownloadSimple size={14} />
+            {exporting ? t("auto.exportingDiff") : t("auto.exportDiff")}
+          </button>
+          <button onClick={onApply} className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-repressurizer-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover">
+            <Check size={14} weight="bold" /> {t("auto.step.apply")}
+          </button>
+        </div>
+      </div>
+      </>
+    )}>
     <div className="space-y-4">
       {notice && (
         <div className="flex items-start gap-2 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-300">
           <Warning size={16} weight="fill" className="mt-0.5 shrink-0" />
           <span>{notice}</span>
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-300">
-          <Warning size={16} weight="fill" className="mt-0.5 shrink-0" />
-          <span>{error}</span>
         </div>
       )}
       {diaryThenPanel && (
@@ -355,38 +384,8 @@ export function PreviewStep({
       <p className="text-xs text-repressurizer-text-faint">
         {destinationLabel ? t("auto.previewDiaryHint", { destination: destinationLabel }) : t("auto.previewHint")}
       </p>
-
-      {exportMessage && (
-        <p
-          role={exportMessage.error ? "alert" : "status"}
-          className={`text-xs ${
-            exportMessage.error ? "text-repressurizer-danger" : "text-repressurizer-success"
-          }`}
-        >
-          {exportMessage.text}
-        </p>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button onClick={onBack} className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-repressurizer-border px-4 py-2 text-sm text-repressurizer-text-muted transition-colors hover:text-white hover:bg-repressurizer-surface-hover">
-          <ArrowLeft size={14} /> {t("auto.back")}
-        </button>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleExport()}
-            disabled={exporting}
-            className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-repressurizer-border px-4 py-2 text-sm text-repressurizer-text-muted transition-colors hover:bg-repressurizer-surface-hover hover:text-white disabled:opacity-50"
-          >
-            <DownloadSimple size={14} />
-            {exporting ? t("auto.exportingDiff") : t("auto.exportDiff")}
-          </button>
-          <button onClick={onApply} className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-repressurizer-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-repressurizer-accent-hover">
-            <Check size={14} weight="bold" /> {t("auto.step.apply")}
-          </button>
-        </div>
-      </div>
     </div>
+    </StepLayout>
   );
 }
 

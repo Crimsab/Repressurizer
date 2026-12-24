@@ -1532,6 +1532,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
         <StepBar step={step} onChoose={returnToChoose} />
 
         {/* Content */}
+        {step !== "configure" && step !== "preview" && (
         <div className="min-h-0 flex-1 overflow-auto p-6">
           {step === "choose" && (
               <ChooseStep
@@ -1552,6 +1553,40 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
               error={runError}
             />
           )}
+          {step === "fetch" && (
+            <FetchStep
+              progress={
+                fetchKind === "ratings"
+                  ? ratingsFetched
+                  : fetchKind === "releaseDates"
+                    ? releaseDatesFetched
+                    : detailsFetched
+              }
+              total={
+                fetchKind === "ratings"
+                  ? ratingsTotal
+                  : fetchKind === "releaseDates"
+                    ? releaseDatesTotal
+                    : detailsTotal
+              }
+              error={fetchError}
+              waiting={waitingForFetch || pendingPresetRun !== null}
+              coolingDown={fetchKind === "ratings" ? ratingsCoolingDown : false}
+              cooldownSecs={fetchKind === "ratings" ? ratingsCooldownSecs : 0}
+              message={
+                fetchKind === "ratings"
+                  ? t("auto.fetchingRatings")
+                  : fetchKind === "releaseDates"
+                    ? t("fetch.releaseDates")
+                    : t("auto.fetchingDetails")
+              }
+            />
+          )}
+          {step === "done" && (
+            <DoneStep result={result!} onClose={onClose} onUndo={diaryUndo ?? undefined} undoNotice={diaryUndoNotice} summary={target === "diary" ? diaryAppliedSummary : undefined} />
+          )}
+        </div>
+        )}
           {step === "configure" && (
             <ConfigureStep
               type={type}
@@ -1601,35 +1636,6 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
               }
             />
           )}
-          {step === "fetch" && (
-            <FetchStep
-              progress={
-                fetchKind === "ratings"
-                  ? ratingsFetched
-                  : fetchKind === "releaseDates"
-                    ? releaseDatesFetched
-                    : detailsFetched
-              }
-              total={
-                fetchKind === "ratings"
-                  ? ratingsTotal
-                  : fetchKind === "releaseDates"
-                    ? releaseDatesTotal
-                    : detailsTotal
-              }
-              error={fetchError}
-              waiting={waitingForFetch || pendingPresetRun !== null}
-              coolingDown={fetchKind === "ratings" ? ratingsCoolingDown : false}
-              cooldownSecs={fetchKind === "ratings" ? ratingsCooldownSecs : 0}
-              message={
-                fetchKind === "ratings"
-                  ? t("auto.fetchingRatings")
-                  : fetchKind === "releaseDates"
-                    ? t("fetch.releaseDates")
-                    : t("auto.fetchingDetails")
-              }
-            />
-          )}
           {step === "preview" && result && (
             <PreviewStep
               result={result}
@@ -1672,10 +1678,6 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
               onApply={handleApply}
             />
           )}
-          {step === "done" && (
-            <DoneStep result={result!} onClose={onClose} onUndo={diaryUndo ?? undefined} undoNotice={diaryUndoNotice} summary={target === "diary" ? diaryAppliedSummary : undefined} />
-          )}
-        </div>
           </>
         )}
       </ResizableDialogPanel>
