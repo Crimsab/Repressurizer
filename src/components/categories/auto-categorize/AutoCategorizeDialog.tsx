@@ -252,6 +252,11 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   const targetRef = useRef<AutoCategorizeTarget>(target);
   targetRef.current = target;
   const batchRunTokenRef = useRef(0);
+  const singleRunTokenRef = useRef(0);
+  // A rule that was run but not saved used to reopen on Configure; the first Custom rule click brings it back.
+  const resumeCustomRuleRef = useRef(
+    initialTarget === "collections" && persist.lastStep === "configure" && persist.lastType === "custom"
+  );
   const attemptedBatchFetchKindsRef = useRef<Set<FetchKind>>(new Set());
   useEffect(() => () => {
     batchRunTokenRef.current += 1;
@@ -403,9 +408,17 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     if (s !== "fetch") persist.set({ lastStep: s });
   };
 
+  // Leaving a rule abandons its run, so a late result cannot pull the user back to the preview.
+  const returnToChoose = () => {
+    singleRunTokenRef.current += 1;
+    gotoStep("choose");
+  };
+
   const changeTarget = (nextTarget: AutoCategorizeTarget) => {
     if (nextTarget === target) return;
     batchRunTokenRef.current += 1;
+    singleRunTokenRef.current += 1;
+    resumeCustomRuleRef.current = false;
     attemptedBatchFetchKindsRef.current.clear();
     setPendingPresetRun(null);
     setWaitingForFetch(false);
@@ -439,7 +452,8 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     setType(t);
     setPresetName("");
     setLoadedPresetId(null);
-    if (t === "custom") setCustomConfig(cloneDefaultCustomConfig());
+    if (t === "custom" && !resumeCustomRuleRef.current) setCustomConfig(cloneDefaultCustomConfig());
+    resumeCustomRuleRef.current = false;
     persist.set({ lastType: t });
     gotoStep("configure");
   };
@@ -496,6 +510,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   };
 
   const handleLoadPreset = (preset: AutoCategorizePreset) => {
+    resumeCustomRuleRef.current = false;
     setType(preset.type);
     applyPresetConfig(preset);
     if (preset.target) setTarget(preset.target);
@@ -852,6 +867,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
   const handleConfigure = async () => {
     if (guardIncompleteCustomConditions()) return;
+    const runToken = ++singleRunTokenRef.current;
     persist.set({
       diskConfig,
       hoursConfig,
@@ -869,7 +885,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
     // HLTB categorizer: no fetch needed, runs directly
     if (type === "hltb") {
-      await runCategorizer();
+      await runCategorizer({ runToken });
       return;
     }
 
@@ -877,6 +893,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
 
     if (type === "rating" || categorizerNeedsRatings(type, config)) {
       const currentRatings = await ensureSteamRatingsHydrated();
+      if (singleRunTokenRef.current !== runToken) return;
       const missing = type === "custom"
         ? customRatingIdsNeedingFetch(normalizeCustomAutoCatConfig(config), games, currentRatings)
         : steamRatingIdsNeedingFetch(games, currentRatings);
@@ -936,11 +953,12 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
       }
     }
 
-    await runCategorizer();
+    await runCategorizer({ runToken });
   };
 
   const handleConfigureCachedOnly = async () => {
     if (guardIncompleteCustomConditions()) return;
+    const runToken = ++singleRunTokenRef.current;
     persist.set({
       diskConfig,
       hoursConfig,
@@ -967,6 +985,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
     const currentRatings = needsRatings
       ? await ensureSteamRatingsHydrated()
       : ratings;
+    if (singleRunTokenRef.current !== runToken) return;
     if (needsRatings && ratingIdsReady(games, currentRatings).length === 0) {
       setRunError(t("auto.cachedOnlyNoMetadata"));
       return;
@@ -979,7 +998,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
           ? customRatingIdsNeedingFetch(normalizeCustomAutoCatConfig(config), games, currentRatings).length
           : steamRatingIdsNeedingFetch(games, currentRatings).length)
       : 0;
-    await runCategorizer({ cachedOnly: true, skippedDetails });
+    await runCategorizer({ cachedOnly: true, skippedDetails, runToken });
   };
 
   const runCategorizerConfig = useCallback(async (
@@ -1129,12 +1148,16 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
   }, [diskScan.inventory, t, collections, details, detailsCacheMaxAgeDays, diaryEntries, diaryJournal, diaryPages, gameStatuses, games, hltbData, ignoredHltbFails, hltbTimeMode, userReviews]);
 
   const runCategorizer = useCallback(async (
-    options: { cachedOnly?: boolean; skippedDetails?: number } = {}
+    options: { cachedOnly?: boolean; skippedDetails?: number; runToken?: number } = {}
   ) => {
+    const runToken = options.runToken ?? ++singleRunTokenRef.current;
+    const isStale = () => singleRunTokenRef.current !== runToken;
+    if (isStale()) return;
     setRunError("");
     try {
       const config = currentConfig();
       const rawResult = await runCategorizerConfig(type, config, options);
+      if (isStale()) return;
       const categorizedResult = options.cachedOnly
         ? rawResult
         : withExpectedAutoCategories(rawResult, type, config);
@@ -1159,6 +1182,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
       persist.set({ lastResult: res, lastPreviewKind: "single" });
       gotoStep("preview");
     } catch (e) {
+      if (isStale()) return;
       setRunError(t("auto.categorizationFailed", { error: String(e) }));
       gotoStep("configure");
     }
@@ -1505,7 +1529,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
         </div>
 
         {/* Steps indicator */}
-        <StepBar step={step} onChoose={() => gotoStep("choose")} />
+        <StepBar step={step} onChoose={returnToChoose} />
 
         {/* Content */}
         <div className="min-h-0 flex-1 overflow-auto p-6">
@@ -1553,7 +1577,7 @@ export function AutoCategorizeDialog({ onClose, initialTarget = "collections" }:
               onNewRule={handleNewCustomRule}
               loadedPresetId={loadedPresetId}
               error={runError}
-              onBack={() => gotoStep("choose")}
+              onBack={returnToChoose}
               onNext={handleConfigure}
               onCachedOnly={handleConfigureCachedOnly}
               cachedOnlyAvailable={
