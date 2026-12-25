@@ -215,7 +215,8 @@ jobs:
 
       - name: Build Linux desktop executable
         if: ${{ github.event_name != 'pull_request' }}
-        run: bun tauri build --no-bundle
+        # This build is never shipped, so only the app crate skips optimization; cached dependencies stay valid.
+        run: bun tauri build --no-bundle -- --config profile.release.package.repressurizer.opt-level=0
 
   windows-app-check:
     name: Windows app check
