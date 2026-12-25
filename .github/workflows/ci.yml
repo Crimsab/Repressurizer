@@ -288,11 +288,55 @@ jobs:
       - name: Rust integration crate publish dry-run
         run: cargo publish --dry-run --manifest-path packages/rust/Cargo.toml
 
-  macos-bundle-check:
+  macos-app-check:
     name: macOS app check
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.native != 'false' }}
-    # Pull requests lint and test the macOS code; the signed universal bundle is built on main,
+    # Even attempts use the ARM pool, so a retry does not wait for the same missing capacity.
+    # The repository variable MACOS_RUNNER forces one pool without a commit.
+    runs-on: ${{ vars.MACOS_RUNNER || (contains(fromJSON('["2","4","6"]'), github.run_attempt) && 'macos-15' || 'macos-15-intel') }}
+    timeout-minutes: 45
+    env:
+      # Must match bundle.macOS.minimumSystemVersion. Tauri sets it only for its own cargo calls, and native
+      # crates rebuild whenever it changes, which recompiled most dependencies on every build.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: init.defaultBranch
+          GIT_CONFIG_VALUE_0: main
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+        with:
+          toolchain: 1.94.0
+          components: clippy
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+          # Own cache: restoring the universal release artifacts took longer than the checks themselves.
+          cache-on-failure: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Rust lint on macOS
+        env:
+          TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Run macOS detector and guard tests
+        env:
+          TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
+        run: cargo test --manifest-path src-tauri/Cargo.toml steam
+
+  macos-bundle-check:
+    name: macOS universal bundle
+    if: ${{ github.event_name != 'pull_request' }}
+    # Pull requests only lint and test the macOS code; the signed universal bundle is built on main,
     # where the release gate requires a green CI run before anything is published.
     # Even attempts use the ARM pool, so a retry does not wait for the same missing capacity.
     # The repository variable MACOS_RUNNER forces one pool without a commit.
@@ -344,22 +388,10 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Rust lint on macOS
-        env:
-          TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-
-      - name: Run macOS detector and guard tests
-        env:
-          TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
-        run: cargo test --manifest-path src-tauri/Cargo.toml steam
-
       - name: Build ad-hoc signed universal bundles
-        if: ${{ github.event_name != 'pull_request' }}
         run: bun run build:macos:ci
 
       - name: Smoke-test app and DMG structure
-        if: ${{ github.event_name != 'pull_request' }}
         run: |
           set -e
           bundle_dir="src-tauri/target/universal-apple-darwin/release/bundle"
