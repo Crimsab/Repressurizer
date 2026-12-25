@@ -412,7 +412,7 @@ jobs:
           rmdir "$mount_point"
 
   browser-shards:
-    name: Browser tests (${{ matrix.shard }}/3)
+    name: Browser tests (${{ matrix.shard }}/5)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.browser != 'false' }}
     runs-on: ubuntu-latest
@@ -420,7 +420,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
 
     steps:
       - name: Checkout
@@ -457,7 +457,7 @@ jobs:
         run: bunx playwright install chromium
 
       - name: Browser smoke tests
-        run: bun run test:e2e --shard=${{ matrix.shard }}/3
+        run: bun run test:e2e --shard=${{ matrix.shard }}/5
 
       - name: Upload Playwright report
         if: failure()
