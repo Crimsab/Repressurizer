@@ -874,7 +874,7 @@
   "categoryTags.stripPrefix": "Ignorer les préfixes entre parenthèses, comme (Tag)",
   "categoryTags.empty": "Aucune catégorie correspondante.",
   "categoryTags.summary": "Nouveaux tags : {tags} · Jeux : {games}",
-  "categoryTags.nothingNew": "Ces jeux ont déjà ces tags.",
+  "categoryTags.nothingNew": "Aucun nouveau tag à ajouter.",
   "categoryTags.confirm": "Ajouter les tags",
   "categoryTags.done": "Tags ajoutés : {tags} · Jeux : {games}",
   "merge.title": "Fusionner les catégories",

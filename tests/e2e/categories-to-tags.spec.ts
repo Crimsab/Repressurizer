@@ -42,6 +42,15 @@ test("adds selected categories as tags, keeps them after a restart and leaves ca
   await expect(dialog.getByRole("status")).toHaveText("New tags: 2 · Games: 5");
   await page.screenshot({ path: testInfo.outputPath("dialog.png") });
 
+  // Sidebar shortcuts stay off while the dialog is open.
+  await dialog.getByRole("button", { name: "Cancel" }).focus();
+  await page.keyboard.press("Delete");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("2 selected")).toBeVisible();
+  await page.getByRole("button", { name: "Add as tags…" }).click();
+
   await dialog.getByRole("button", { name: "Add tags", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Tags added: 2 · Games: 5")).toBeVisible();
@@ -63,7 +72,7 @@ test("adds selected categories as tags, keeps them after a restart and leaves ca
   // A second run has nothing left to add.
   await row(page, "(Tag) RPG").click({ button: "right" });
   await page.getByRole("button", { name: "Add as tags…" }).click();
-  await expect(dialog.getByRole("status")).toHaveText("These games already have these tags.");
+  await expect(dialog.getByRole("status")).toHaveText("No new tags to add.");
   await expect(dialog.getByRole("button", { name: "Add tags", exact: true })).toBeDisabled();
 });
 

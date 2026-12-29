@@ -225,6 +225,8 @@ export function Sidebar() {
       ) {
         return;
       }
+      // An open dialog owns the keyboard. closest() also covers one that this same key press has just closed.
+      if (target.closest?.('[role="dialog"]') || document.querySelector('[aria-modal="true"]')) return;
       if (e.key === "Escape") {
         e.preventDefault();
         clearCategorySelection();

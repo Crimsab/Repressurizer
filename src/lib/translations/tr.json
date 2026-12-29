@@ -874,7 +874,7 @@
   "categoryTags.stripPrefix": "(Tag) gibi parantez içindeki ön ekleri çıkar",
   "categoryTags.empty": "Eşleşen kategori yok.",
   "categoryTags.summary": "Yeni etiketler: {tags} · Oyunlar: {games}",
-  "categoryTags.nothingNew": "Bu oyunlarda bu etiketler zaten var.",
+  "categoryTags.nothingNew": "Eklenecek yeni etiket yok.",
   "categoryTags.confirm": "Etiketleri ekle",
   "categoryTags.done": "Eklenen etiketler: {tags} · Oyunlar: {games}",
   "merge.title": "Kategorileri birleştir",

@@ -874,7 +874,7 @@
   "categoryTags.stripPrefix": "Präfixe in Klammern wie (Tag) weglassen",
   "categoryTags.empty": "Keine passenden Kategorien.",
   "categoryTags.summary": "Neue Tags: {tags} · Spiele: {games}",
-  "categoryTags.nothingNew": "Diese Spiele haben diese Tags bereits.",
+  "categoryTags.nothingNew": "Keine neuen Tags zum Hinzufügen.",
   "categoryTags.confirm": "Tags hinzufügen",
   "categoryTags.done": "Hinzugefügte Tags: {tags} · Spiele: {games}",
   "merge.title": "Kategorien zusammenführen",

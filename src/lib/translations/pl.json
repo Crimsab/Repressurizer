@@ -874,7 +874,7 @@
   "categoryTags.stripPrefix": "Pomiń prefiksy w nawiasach, np. (Tag)",
   "categoryTags.empty": "Brak pasujących kategorii.",
   "categoryTags.summary": "Nowe tagi: {tags} · Gry: {games}",
-  "categoryTags.nothingNew": "Te gry mają już te tagi.",
+  "categoryTags.nothingNew": "Brak nowych tagów do dodania.",
   "categoryTags.confirm": "Dodaj tagi",
   "categoryTags.done": "Dodane tagi: {tags} · Gry: {games}",
   "merge.title": "Scal kategorie",

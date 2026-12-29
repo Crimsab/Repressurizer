@@ -38,10 +38,11 @@ export const useToastStore = create<ToastState>((set) => {
   const enqueue = (type: ToastType, message: string, duration: number, actionLabel?: string, onAction?: () => void) => {
     let id = "";
     set((state) => {
-      const duplicate = state.toasts.find((toast) => toast.type === type && toast.message === message && toast.actionLabel === actionLabel);
+      // Each action belongs to one operation: merging two would leave the first without its Undo.
+      const duplicate = onAction ? undefined : state.toasts.find((toast) => !toast.onAction && toast.type === type && toast.message === message);
       if (duplicate) {
         id = duplicate.id;
-        return { toasts: [...state.toasts.filter((toast) => toast.id !== duplicate.id), { ...duplicate, count: duplicate.count + 1, duration, onAction: onAction ?? duplicate.onAction }] };
+        return { toasts: [...state.toasts.filter((toast) => toast.id !== duplicate.id), { ...duplicate, count: duplicate.count + 1, duration }] };
       }
       id = `toast-${++counter}`;
       return { toasts: [...state.toasts, { id, type, message, duration, actionLabel, onAction, count: 1 }].slice(-MAX_VISIBLE_TOASTS) };

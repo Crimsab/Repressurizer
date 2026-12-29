@@ -874,7 +874,7 @@
   "categoryTags.stripPrefix": "去掉括号中的前缀，例如 (Tag)",
   "categoryTags.empty": "没有匹配的类别。",
   "categoryTags.summary": "新标签：{tags} · 游戏：{games}",
-  "categoryTags.nothingNew": "这些游戏已有这些标签。",
+  "categoryTags.nothingNew": "没有可添加的新标签。",
   "categoryTags.confirm": "添加标签",
   "categoryTags.done": "已添加标签：{tags} · 游戏：{games}",
   "merge.title": "合并类别",
