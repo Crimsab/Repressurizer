@@ -1,4 +1,6 @@
 const RELEASE_HIGHLIGHTS: Record<string, string> = {
+  "1.4.0":
+    "Turn your categories into local tags in one step. Right-click a category, or several selected ones, and choose Add as tags. You can pick every category at once, check the resulting tags first and undo afterwards. Your categories stay as they are.",
   "1.3.0":
     "Add a prefix to Metacritic categories in Auto-Categorize, such as (Meta) Good, so they sort next to your other prefixed categories. The prefix is remembered and also used by Run all and saved rules.",
   "1.2.2":
