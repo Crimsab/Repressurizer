@@ -7,6 +7,7 @@ import {
   Palette,
   PencilSimple,
   Stack,
+  Tag,
   TrashSimple,
 } from "@phosphor-icons/react";
 import type { SteamCollection } from "../../../lib/types";
@@ -35,6 +36,7 @@ export function CategoryContextMenu({
   onCompareCategory,
   onCompareSelected,
   onMergeSelected,
+  onAddAsTags,
   onDuplicate,
   onColor,
 }: {
@@ -54,6 +56,7 @@ export function CategoryContextMenu({
   onCompareCategory: (col: SteamCollection) => void;
   onCompareSelected: () => void;
   onMergeSelected: () => void;
+  onAddAsTags: () => void;
   onDuplicate: (col: SteamCollection) => void;
   onColor: (col: SteamCollection) => void;
 }) {
@@ -78,7 +81,7 @@ export function CategoryContextMenu({
   const style: CSSProperties = {
     position: "fixed",
     left: Math.min(x, window.innerWidth - 200),
-    top: Math.min(y, window.innerHeight - (multiExportMode ? 300 : 270)),
+    top: Math.min(y, window.innerHeight - (multiExportMode ? 300 : 302)),
     zIndex: 100,
   };
 
@@ -127,6 +130,13 @@ export function CategoryContextMenu({
               {t("sidebar.category.merge")}
             </button>
           )}
+          <button
+            onClick={() => onAddAsTags()}
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-repressurizer-text hover:bg-repressurizer-surface-hover transition-colors"
+          >
+            <Tag size={14} className="text-repressurizer-text-muted" />
+            {t("sidebar.category.addAsTags")}
+          </button>
           <button
             onClick={() => onDeleteSelected()}
             className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-repressurizer-danger hover:bg-repressurizer-danger/10 transition-colors"
@@ -181,6 +191,13 @@ export function CategoryContextMenu({
         </button>
         {!collection.is_dynamic && (
           <>
+            <button
+              onClick={() => onAddAsTags()}
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-repressurizer-text hover:bg-repressurizer-surface-hover transition-colors"
+            >
+              <Tag size={14} className="text-repressurizer-text-muted" />
+              {t("sidebar.category.addAsTags")}
+            </button>
             <button
               onClick={() => onDuplicate(collection)}
               className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-repressurizer-text hover:bg-repressurizer-surface-hover transition-colors"

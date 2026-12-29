@@ -25,6 +25,9 @@ interface TagsState {
   addTag: (appId: number, tag: string) => void;
   removeTag: (appId: number, tag: string) => void;
   setTags: (appId: number, tags: string[]) => void;
+  /** Bulk edits write storage once, however many games they touch. */
+  addTagsToGames: (additions: Record<number, string[]>) => void;
+  removeTagsFromGames: (removals: Record<number, string[]>) => void;
   getAllTags: () => string[];
   restoreAll: (tags: Record<number, string[]>) => void;
   hydrate: () => Promise<void>;
@@ -63,6 +66,28 @@ export const useTagsStore = create<TagsState>((set, get) => ({
         delete next[appId];
       } else {
         next[appId] = tags;
+      }
+      saveTags(next);
+      return { tags: next };
+    }),
+
+  addTagsToGames: (additions) =>
+    set((state) => {
+      const next = { ...state.tags };
+      for (const [appId, tags] of Object.entries(additions)) {
+        next[Number(appId)] = [...new Set([...(next[Number(appId)] ?? []), ...tags])];
+      }
+      saveTags(next);
+      return { tags: next };
+    }),
+
+  removeTagsFromGames: (removals) =>
+    set((state) => {
+      const next = { ...state.tags };
+      for (const [appId, tags] of Object.entries(removals)) {
+        const kept = (next[Number(appId)] ?? []).filter((tag) => !tags.includes(tag));
+        if (kept.length > 0) next[Number(appId)] = kept;
+        else delete next[Number(appId)];
       }
       saveTags(next);
       return { tags: next };

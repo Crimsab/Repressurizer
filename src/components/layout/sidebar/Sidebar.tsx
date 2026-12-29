@@ -13,6 +13,7 @@ import {
   TrashSimple,
   Robot,
   Stack,
+  Tag,
   Lightning,
   EyeSlash,
   Clock,
@@ -48,9 +49,11 @@ import { buildSidebarLibraryStats } from "./sidebarModel";
 const loadGameDetailPage = () => import("../../games/game-detail/GameDetailPage").then((m) => ({ default: m.GameDetailPage }));
 const loadMergeCategoriesDialog = () => import("../../categories/MergeCategoriesDialog").then((m) => ({ default: m.MergeCategoriesDialog }));
 const loadCollectionCompareDialog = () => import("../../categories/CollectionCompareDialog").then((m) => ({ default: m.CollectionCompareDialog }));
+const loadCategoriesToTagsDialog = () => import("../../categories/CategoriesToTagsDialog").then((m) => ({ default: m.CategoriesToTagsDialog }));
 const GameDetailPage = lazy(loadGameDetailPage);
 const MergeCategoriesDialog = lazy(loadMergeCategoriesDialog);
 const CollectionCompareDialog = lazy(loadCollectionCompareDialog);
+const CategoriesToTagsDialog = lazy(loadCategoriesToTagsDialog);
 const preloadGameDetailPage = () => { void loadGameDetailPage(); };
 const preloadMergeCategoriesDialog = () => { void loadMergeCategoriesDialog(); };
 const preloadCollectionCompareDialog = () => { void loadCollectionCompareDialog(); };
@@ -136,6 +139,7 @@ export function Sidebar() {
   const [contextMenu, setContextMenu] = useState<CategoryContextMenuState | null>(null);
   const [confirmDeleteKeys, setConfirmDeleteKeys] = useState<string[] | null>(null);
   const [showMerge, setShowMerge] = useState(false);
+  const [tagCategoryKeys, setTagCategoryKeys] = useState<string[] | null>(null);
   const [duplicateFor, setDuplicateFor] = useState<SteamCollection | null>(null);
   const [colorFor, setColorFor] = useState<SteamCollection | null>(null);
   const [refreshCollections, setRefreshCollections] = useState<SteamCollection[] | null>(null);
@@ -221,6 +225,8 @@ export function Sidebar() {
       ) {
         return;
       }
+      // An open dialog owns the keyboard. closest() also covers one that this same key press has just closed.
+      if (target.closest?.('[role="dialog"]') || document.querySelector('[aria-modal="true"]')) return;
       if (e.key === "Escape") {
         e.preventDefault();
         clearCategorySelection();
@@ -568,6 +574,16 @@ export function Sidebar() {
           </button>
           <button
             type="button"
+            onClick={() => setTagCategoryKeys([...selectedCategoryKeys])}
+            onPointerEnter={() => { void loadCategoriesToTagsDialog(); }}
+            onFocus={() => { void loadCategoriesToTagsDialog(); }}
+            className="btn-press col-span-2 flex min-w-0 items-center justify-center gap-1 rounded-lg border border-repressurizer-border px-2 py-1.5 text-[11px] font-medium text-repressurizer-text hover:bg-repressurizer-surface-hover"
+          >
+            <Tag size={12} />
+            <span className="truncate">{t("sidebar.category.addAsTags")}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => {
               preloadMergeCategoriesDialog();
               setShowMerge(true);
@@ -697,6 +713,12 @@ export function Sidebar() {
             setShowMerge(true);
             setContextMenu(null);
           }}
+          onAddAsTags={() => {
+            setTagCategoryKeys(
+              selectedCategoryKeySet.has(contextMenu.collection.key) ? [...selectedCategoryKeys] : [contextMenu.collection.key]
+            );
+            setContextMenu(null);
+          }}
           onDuplicate={(col) => {
             setDuplicateFor(col);
             setDuplicateName(`${col.name} (copy)`);
@@ -755,6 +777,12 @@ export function Sidebar() {
             selectedKeys={selectedCategoryKeys}
             onClose={() => setShowMerge(false)}
           />
+        </Suspense>
+      )}
+
+      {tagCategoryKeys && (
+        <Suspense fallback={<div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm" />}>
+          <CategoriesToTagsDialog initialKeys={tagCategoryKeys} onClose={() => setTagCategoryKeys(null)} />
         </Suspense>
       )}
 
