@@ -9,6 +9,18 @@ The desktop app, TypeScript integration package, and Rust integration crate have
 
 Tag reconciliation rejects other desktop prerelease names. The release workflow derives the channel from the version, marks beta releases as prereleases, and never marks them as GitHub's latest release.
 
+### Choosing the next version
+
+Raise the smallest number that fits. When in doubt, use a patch.
+
+| Bump | Use it for | Examples |
+| --- | --- | --- |
+| Patch, `1.5.0` to `1.5.1` | Fixes, dependency updates, and small additions to a screen or tool that already exists | A prefix field for one more rule, a column picker for the list view, buttons that stay visible |
+| Minor, `1.5.x` to `1.6.0` | A new tool or page, or a change that gives users a new way of working | Storage Planner, Steam Family import |
+| Major, `1.x` to `2.0.0` | A redesign, or a change that breaks saved data, integrations or existing workflows | A new library format that older versions can't read |
+
+A request labelled `feat` can still be a patch. The size of the change for users decides, not the label.
+
 ## Stable desktop release
 
 1. Keep `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and the app entry in `src-tauri/Cargo.lock` on the same version.
