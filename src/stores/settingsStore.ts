@@ -15,6 +15,7 @@ import type {
 import { isHltbTimeMode } from "../lib/hltb";
 import { normalizeCategoryColors } from "../lib/categoryColors";
 import { DEFAULT_CATEGORY_CHIP_STYLE, normalizeCategoryChipStyle } from "../lib/categoryChipStyles";
+import { DEFAULT_LIST_COLUMNS, normalizeListColumns } from "../lib/listColumns";
 import { DEFAULT_DETAILS_CACHE_MAX_AGE_DAYS } from "../lib/detailsCache";
 import {
   DEFAULT_HIDDEN_TOOLS,
@@ -75,6 +76,7 @@ const defaults: NormalizedAppSettings = {
   toolbarPinnedToolIds: DEFAULT_PINNED_TOOLS,
   toolbarHiddenToolIds: DEFAULT_HIDDEN_TOOLS,
   toolbarVisibleCount: 6,
+  listColumns: DEFAULT_LIST_COLUMNS,
   hltbConcurrency: 5,
   achievementsConcurrency: 5,
   steamDetailsDelayMs: 1200,
@@ -310,6 +312,7 @@ function normalizeSettings(raw: Partial<AppSettings>): NormalizedAppSettings {
           0,
           8,
         ),
+    listColumns: normalizeListColumns(raw.listColumns),
     updateChannel: raw.updateChannel === "beta" ? "beta" : "stable",
     saleNotifyEnabled: raw.saleNotifyEnabled === true,
     saleNotifyThreshold: clampInteger(raw.saleNotifyThreshold, defaults.saleNotifyThreshold, 10, 90),

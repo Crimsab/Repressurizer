@@ -6,7 +6,13 @@ The toolbar also includes an **Installation** filter with **All**, **Installed o
 
 ## List view columns
 
-The list view shows the Steam review label, the review count and the HLTB length next to hours played. Click a column heading to sort by it, and click it again to reverse the order. A dash means the value has not been fetched yet; **Prepare cache** in the footer fills it for the whole library. The review label also appears next to playtime on a game's detail page.
+By default, the list view shows the Steam review label, the review count, the HLTB length, hours played, and collections and tags.
+
+To choose the columns, right-click any column heading, or click the columns button at the right end of the headings. Tick the columns you want: you can add release date, last played, Metacritic, achievements, price, your rating, developer and genres. **Name** is always shown. Your choice is saved, and **Reset defaults** brings back the original columns.
+
+The default columns hide one by one in a narrow window. Columns you chose yourself all stay, and the list scrolls sideways when they need more room.
+
+Click a column heading to sort by it, and click it again to reverse the order. **Developer**, **Genres** and **Collections · Tags** can't be sorted. A dash means the value has not been fetched yet; **Prepare cache** in the footer fills it for the whole library. The review label also appears next to playtime on a game's detail page.
 
 ## Examples
 
