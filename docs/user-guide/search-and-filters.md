@@ -12,7 +12,13 @@ To choose the columns, right-click any column heading, or click the columns butt
 
 The default columns hide one by one in a narrow window. Columns you chose yourself all stay, and the list scrolls sideways when they need more room.
 
-Click a column heading to sort by it, and click it again to reverse the order. **Developer**, **Genres** and **Collections · Tags** can't be sorted. A dash means the value has not been fetched yet; **Prepare cache** in the footer fills it for the whole library. The review label also appears next to playtime on a game's detail page.
+Click a column heading to sort by it, and click it again to reverse the order. **Developer**, **Genres** and **Collections · Tags** can't be sorted. The review label also appears next to playtime on a game's detail page.
+
+A dash means there is no value yet. How to fill it depends on the column:
+
+- **Prepare cache** in the footer fetches Steam reviews, HLTB lengths and store details for the whole library. Store details include release date, Metacritic, price, developer and genres. A dash that stays after that means the source has no value for the game.
+- Achievements are fetched from the **Achievements** page, or when you open a game's achievements.
+- **My Rating** is the score you give on a game's detail page.
 
 ## Examples
 
