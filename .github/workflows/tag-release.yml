@@ -129,10 +129,11 @@ jobs:
             exit 1
           fi
           node scripts/verify-release-ci.mjs --repo "$REPOSITORY" --sha "$RELEASE_SHA"
-          # Releases run from the default branch, so match any active release run rather than the tag commit.
-          runs="$(gh run list --repo "$REPOSITORY" --workflow release.yml --limit 20 --json status)"
-          if jq -e 'any(.[]; .status != "completed")' <<< "$runs" >/dev/null; then
-            echo "A release run is already active for $RELEASE_SHA"
+          # Releases run from the default branch, so match the run title rather than the tag commit. An earlier
+          # version can still be waiting for its macOS build and must not hold back this one.
+          runs="$(gh run list --repo "$REPOSITORY" --workflow release.yml --limit 20 --json status,displayTitle)"
+          if jq -e --arg title "Release $RELEASE_TAG" 'any(.[]; .status != "completed" and .displayTitle == $title)' <<< "$runs" >/dev/null; then
+            echo "A release run is already active for $RELEASE_TAG"
             echo "started=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi

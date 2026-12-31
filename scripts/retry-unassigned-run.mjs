@@ -19,7 +19,7 @@ export function decide({ run, jobs, tip }) {
   const ran = failed.filter(job => !job.annotations.some(message => UNASSIGNED.test(message)));
   if (ran.length > 0) return { action: 'stop', reason: `real result, not a missing runner: ${ran.map(job => job.name).join(', ')}` };
   // Rerunning an outdated commit would cancel or delay the checks of the newer one.
-  if (run.name === 'CI' && tip !== run.head_sha) return { action: 'stop', reason: 'a newer commit replaced this one' };
+  if (['CI', 'macOS'].includes(run.name) && tip !== run.head_sha) return { action: 'stop', reason: 'a newer commit replaced this one' };
   if (run.run_attempt >= MAX_ATTEMPTS) return { action: 'stop', reason: `no runner after ${run.run_attempt} attempts` };
   return { action: 'retry', reason: `no runner for: ${failed.map(job => job.name).join(', ')}` };
 }

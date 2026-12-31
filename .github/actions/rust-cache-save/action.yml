@@ -1,0 +1,27 @@
+name: Save Rust cache
+description: Saves compiled dependencies from main when they changed. Place it after the last step that uses Cargo or its output.
+
+inputs:
+  key:
+    description: The key output of the rust-cache action
+    required: true
+  hit:
+    description: The hit output of the rust-cache action
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Only caches saved from main are visible to every branch and to the next release.
+    - if: ${{ github.ref == 'refs/heads/main' && inputs.hit != 'true' }}
+      shell: bash
+      run: node scripts/rust-cache.mjs prune
+
+    - if: ${{ github.ref == 'refs/heads/main' && inputs.hit != 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git/db
+          src-tauri/target
+        key: ${{ inputs.key }}

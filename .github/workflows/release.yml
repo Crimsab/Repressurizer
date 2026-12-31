@@ -1,4 +1,5 @@
 name: Release
+run-name: Release ${{ inputs.release_tag || github.ref_name }}
 
 on:
   push:
@@ -134,14 +135,11 @@ jobs:
         with:
           toolchain: 1.94.0
 
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Restore Rust cache
+        id: rust-cache
+        uses: ./.github/actions/rust-cache
         with:
-          workspaces: src-tauri
-          shared-key: release-linux
-          # Releases are dispatched from main, so main-scoped caches carry over to the next release.
-          cache-on-failure: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          name: linux-release
 
       - name: Install Linux build dependencies
         run: |
@@ -200,6 +198,12 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Save Rust cache
+        uses: ./.github/actions/rust-cache-save
+        with:
+          key: ${{ steps.rust-cache.outputs.key }}
+          hit: ${{ steps.rust-cache.outputs.hit }}
+
   macos:
     name: macOS universal DMG and updater
     # Even attempts use the ARM pool, so a retry does not wait for the same missing capacity.
@@ -243,14 +247,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-bun-
 
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Restore Rust cache
+        id: rust-cache
+        uses: ./.github/actions/rust-cache
         with:
-          workspaces: src-tauri
-          shared-key: macos-universal
-          # Releases are dispatched from main, so main-scoped caches carry over to the next release.
-          cache-on-failure: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          name: macos-universal
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -305,6 +306,12 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Save Rust cache
+        uses: ./.github/actions/rust-cache-save
+        with:
+          key: ${{ steps.rust-cache.outputs.key }}
+          hit: ${{ steps.rust-cache.outputs.hit }}
+
   windows:
     name: Windows installer and portable
     runs-on: windows-2025-vs2026
@@ -350,14 +357,11 @@ jobs:
       - name: Install WiX Toolset
         run: choco install wixtoolset -y --no-progress
 
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Restore Rust cache
+        id: rust-cache
+        uses: ./.github/actions/rust-cache
         with:
-          workspaces: src-tauri
-          shared-key: release-windows
-          # Releases are dispatched from main, so main-scoped caches carry over to the next release.
-          cache-on-failure: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          name: windows-release
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -394,12 +398,24 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+      - name: Save Rust cache
+        uses: ./.github/actions/rust-cache-save
+        with:
+          key: ${{ steps.rust-cache.outputs.key }}
+          hit: ${{ steps.rust-cache.outputs.hit }}
+
   publish:
-    name: Publish release
+    name: Publish Windows and Linux
     # Builds run in parallel; this job only assembles and publishes their artifacts.
+    # macOS is slower and joins the same release in publish-macos.
     runs-on: windows-2025-vs2026
     timeout-minutes: 45
-    needs: [preflight, linux, macos, windows]
+    needs: [preflight, linux, windows]
+    # One publication at a time, across versions: each one compares itself with what is already public.
+    concurrency:
+      group: release-publication
+      cancel-in-progress: false
+      queue: max
     env:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       RELEASE_CHANNEL: ${{ needs.preflight.outputs.channel }}
@@ -441,102 +457,32 @@ jobs:
           name: linux-release-artifacts
           path: artifacts
 
-      - name: Download macOS artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: macos-release-artifacts
-          path: artifacts
-
       - name: Download Windows artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: windows-release-artifacts
           path: artifacts
 
-      - name: Create updater manifest
-        shell: pwsh
+      - name: Create updater manifests
+        shell: bash
         run: |
-          $installer = Get-ChildItem artifacts -Filter "Repressurizer_*.msi" | Select-Object -First 1
-          if (-not $installer) {
-            throw "Could not find MSI installer"
-          }
-
-          $signaturePath = "$($installer.FullName).sig"
-          if (-not (Test-Path $signaturePath)) {
-            throw "Could not find updater signature for $($installer.Name)"
-          }
-
-          $assetUrl = "https://github.com/$env:REPOSITORY/releases/download/$env:RELEASE_TAG/$($installer.Name)"
-          $manifest = [ordered]@{
-            version = $env:RELEASE_VERSION
-            notes = "Modern Steam library management, inspired by Depressurizer."
-            pub_date = (Get-Date).ToUniversalTime().ToString("o")
-            platforms = [ordered]@{
-              "windows-x86_64" = [ordered]@{
-                signature = (Get-Content $signaturePath -Raw).Trim()
-                url = $assetUrl
-              }
-            }
-          }
-
-          $linuxUpdater = Get-ChildItem artifacts -Filter "*.AppImage" | Select-Object -First 1
-          if (-not $linuxUpdater) {
-            throw "Could not find Linux AppImage updater bundle"
-          }
-          $linuxSignaturePath = "$($linuxUpdater.FullName).sig"
-          if (-not (Test-Path $linuxSignaturePath)) {
-            throw "Could not find updater signature for $($linuxUpdater.Name)"
-          }
-          $linuxAssetName = [System.Uri]::EscapeDataString($linuxUpdater.Name)
-          $manifest.platforms["linux-x86_64"] = [ordered]@{
-            signature = (Get-Content $linuxSignaturePath -Raw).Trim()
-            url = "https://github.com/$env:REPOSITORY/releases/download/$env:RELEASE_TAG/$linuxAssetName"
-          }
-
-          $macUpdater = Get-ChildItem artifacts -Filter "*.app.tar.gz" | Select-Object -First 1
-          if (-not $macUpdater) {
-            throw "Could not find macOS updater bundle"
-          }
-          $macSignaturePath = "$($macUpdater.FullName).sig"
-          if (-not (Test-Path $macSignaturePath)) {
-            throw "Could not find updater signature for $($macUpdater.Name)"
-          }
-          $macAssetName = [System.Uri]::EscapeDataString($macUpdater.Name)
-          $macUpdaterEntry = [ordered]@{
-            signature = (Get-Content $macSignaturePath -Raw).Trim()
-            url = "https://github.com/$env:REPOSITORY/releases/download/$env:RELEASE_TAG/$macAssetName"
-          }
-          $manifest.platforms["darwin-aarch64"] = $macUpdaterEntry
-          $manifest.platforms["darwin-x86_64"] = $macUpdaterEntry
-
-          $manifest | ConvertTo-Json -Depth 8 | Set-Content -Path artifacts\latest.json -Encoding utf8
-
-      - name: Create channel-specific updater manifests
-        shell: pwsh
-        run: bun scripts/release-channel.ts manifests --manifest artifacts/latest.json --out artifacts --channel $env:RELEASE_CHANNEL
-
-      - name: Validate updater manifest
-        shell: pwsh
-        run: |
-          $channel = $env:RELEASE_CHANNEL
-          $common = @("--artifacts", "artifacts", "--repo", $env:REPOSITORY, "--tag", $env:RELEASE_TAG, "--version", $env:RELEASE_VERSION)
-          bun scripts/updater-manifest.ts --manifest artifacts/latest.json @common --platform windows-x86_64 --platform linux-x86_64 --platform darwin-aarch64 --platform darwin-x86_64
-          foreach ($target in @("windows-x86_64", "linux-x86_64", "darwin-aarch64", "darwin-x86_64")) {
-            $channelTarget = "$target-$channel"
-            bun scripts/updater-manifest.ts --manifest "artifacts/$channelTarget.json" @common --channel $channel --platform $channelTarget
-          }
+          set -euo pipefail
+          platforms=(--platform windows-x86_64 --platform linux-x86_64)
+          release=(--repo "$REPOSITORY" --tag "$RELEASE_TAG" --version "$RELEASE_VERSION")
+          bun scripts/create-updater-manifest.ts --artifacts artifacts "${release[@]}" "${platforms[@]}" --out artifacts/latest.json
+          bun scripts/release-channel.ts manifests --manifest artifacts/latest.json --out artifacts --channel "$RELEASE_CHANNEL" "${platforms[@]}"
+          bun scripts/updater-manifest.ts --manifest artifacts/latest.json --artifacts artifacts "${release[@]}" "${platforms[@]}"
+          for target in windows-x86_64 linux-x86_64; do
+            bun scripts/updater-manifest.ts --manifest "artifacts/$target-$RELEASE_CHANNEL.json" --artifacts artifacts "${release[@]}" \
+              --channel "$RELEASE_CHANNEL" --platform "$target-$RELEASE_CHANNEL"
+          done
 
       - name: Create artifact checksums
-        shell: pwsh
-        run: |
-          $lines = Get-ChildItem artifacts -File |
-            Where-Object { $_.Name -ne "SHA256SUMS.txt" } |
-            Sort-Object Name |
-            ForEach-Object {
-              $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
-              "$hash  $($_.Name)"
-            }
-          Set-Content -Path artifacts\SHA256SUMS.txt -Value $lines -Encoding utf8
+        # Keeps the entries of files that another job already added to this release.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release-checksums.ts --repo "$REPOSITORY" --tag "$RELEASE_TAG" --artifacts artifacts
 
       - name: Create release notes
         id: notes
@@ -776,6 +722,16 @@ jobs:
             Add-Content -Path release-notes.md -Value "`n### Verdicts`n`n$env:VT_VERDICTS`n"
           }
 
+      - name: Check that no newer release is published
+        id: latest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          newest=$(bun scripts/release-channel.ts is-latest --repo "$REPOSITORY" --version "$RELEASE_VERSION")
+          echo "newest=$newest" | tee -a "$GITHUB_OUTPUT"
+
       - name: Publish GitHub release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:
@@ -786,34 +742,16 @@ jobs:
           fail_on_unmatched_files: true
           draft: ${{ steps.release-policy.outputs.draft }}
           prerelease: ${{ env.RELEASE_CHANNEL == 'beta' }}
-          make_latest: ${{ env.RELEASE_CHANNEL == 'stable' }}
+          make_latest: ${{ env.RELEASE_CHANNEL == 'stable' && steps.latest.outputs.newest == 'true' }}
 
-      - name: Publish isolated updater channel manifests
-        shell: pwsh
+      - name: Tell installed apps about the release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          $registryTag = "updater-manifests"
-          gh release view $registryTag *> $null
-          if ($LASTEXITCODE -ne 0) {
-            $global:LASTEXITCODE = 0
-            gh release create $registryTag `
-              --target $env:DEFAULT_BRANCH `
-              --title "Repressurizer updater channel manifests" `
-              --notes "Machine-readable signed updater manifests. Use the normal versioned releases for downloads and release notes." `
-              --prerelease `
-              --latest=false
-          }
+        run: >-
+          bun scripts/publish-channel-manifests.ts --dir artifacts --repo "$REPOSITORY" --version "$RELEASE_VERSION"
+          --channel "$RELEASE_CHANNEL" --platform windows-x86_64 --platform linux-x86_64
 
-          $channel = $env:RELEASE_CHANNEL
-          $manifests = Get-ChildItem artifacts -Filter "*-$channel.json"
-          if ($manifests.Count -ne 4) {
-            throw "Expected 4 $channel channel manifests, found $($manifests.Count)"
-          }
-          foreach ($manifest in $manifests) {
-            gh release upload $registryTag $manifest.FullName --clobber
-          }
   verify:
     name: Verify published release
     # Checks the release the way installed apps see it: channel manifests, signed versions and checksums.
@@ -843,4 +781,101 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
           RELEASE_CHANNEL: ${{ needs.preflight.outputs.channel }}
-        run: bun scripts/verify-published-release.ts --repo "$REPOSITORY" --tag "$RELEASE_TAG" --channel "$RELEASE_CHANNEL"
+        run: >-
+          bun scripts/verify-published-release.ts --repo "$REPOSITORY" --tag "$RELEASE_TAG" --channel "$RELEASE_CHANNEL"
+          --platform windows-x86_64 --platform linux-x86_64
+
+  publish-macos:
+    name: Add macOS to the release
+    # Waits for the first publication, because it adds files to that release.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [preflight, publish, macos]
+    # One publication at a time, across versions: each one compares itself with what is already public.
+    concurrency:
+      group: release-publication
+      cancel-in-progress: false
+      queue: max
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_CHANNEL: ${{ needs.preflight.outputs.channel }}
+      RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+      RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+      REPOSITORY: ${{ github.repository }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: init.defaultBranch
+          GIT_CONFIG_VALUE_0: main
+        with:
+          ref: ${{ needs.preflight.outputs.release_sha }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: macos-release-artifacts
+          path: artifacts
+
+      - name: Create updater manifests
+        run: |
+          set -euo pipefail
+          platforms=(--platform darwin-aarch64 --platform darwin-x86_64)
+          release=(--repo "$REPOSITORY" --tag "$RELEASE_TAG" --version "$RELEASE_VERSION")
+          bun scripts/create-updater-manifest.ts --artifacts artifacts "${release[@]}" "${platforms[@]}" --out macos.json
+          bun scripts/release-channel.ts manifests --manifest macos.json --out artifacts --channel "$RELEASE_CHANNEL" "${platforms[@]}"
+          for target in darwin-aarch64 darwin-x86_64; do
+            bun scripts/updater-manifest.ts --manifest "artifacts/$target-$RELEASE_CHANNEL.json" --artifacts artifacts "${release[@]}" \
+              --channel "$RELEASE_CHANNEL" --platform "$target-$RELEASE_CHANNEL"
+          done
+
+      - name: Create artifact checksums
+        # Keeps the entries of files that another job already added to this release.
+        run: bun scripts/release-checksums.ts --repo "$REPOSITORY" --tag "$RELEASE_TAG" --artifacts artifacts
+
+      - name: Add the files to the release
+        run: gh release upload "$RELEASE_TAG" --repo "$REPOSITORY" --clobber artifacts/*
+
+      - name: Tell installed apps about the release
+        run: >-
+          bun scripts/publish-channel-manifests.ts --dir artifacts --repo "$REPOSITORY" --version "$RELEASE_VERSION"
+          --channel "$RELEASE_CHANNEL" --platform darwin-aarch64 --platform darwin-x86_64
+
+  verify-macos:
+    name: Verify published macOS files
+    runs-on: ubuntu-latest
+    needs: [preflight, publish-macos]
+    permissions:
+      contents: read
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: init.defaultBranch
+          GIT_CONFIG_VALUE_0: main
+        with:
+          ref: ${{ needs.preflight.outputs.release_sha }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Verify published updater manifests
+        env:
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+          RELEASE_CHANNEL: ${{ needs.preflight.outputs.channel }}
+        run: >-
+          bun scripts/verify-published-release.ts --repo "$REPOSITORY" --tag "$RELEASE_TAG" --channel "$RELEASE_CHANNEL"
+          --platform darwin-aarch64 --platform darwin-x86_64

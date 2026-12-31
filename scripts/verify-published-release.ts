@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
+import { compareReleaseVersions, option as requiredOption, optionValues, releasePlatforms } from "./release-channel";
 import { signedUpdaterVersion } from "./updater-manifest";
-
-export const UPDATER_TARGETS = ["windows-x86_64", "linux-x86_64", "darwin-aarch64", "darwin-x86_64"] as const;
 
 interface PublishedManifest {
   version?: unknown;
@@ -52,24 +51,24 @@ async function fetchWithRetry(url: string, attempts = 6): Promise<Response> {
 }
 
 async function main(argv: string[]) {
-  const option = (name: string) => {
-    const value = argv[argv.indexOf(`--${name}`) + 1];
-    if (!argv.includes(`--${name}`) || !value) throw new Error(`Missing --${name}`);
-    return value;
-  };
-  const repository = option("repo");
-  const tag = option("tag");
-  const channel = option("channel");
+  const repository = requiredOption(argv, "repo");
+  const tag = requiredOption(argv, "tag");
+  const channel = requiredOption(argv, "channel");
+  const targets = releasePlatforms(optionValues(argv, "platform"));
   const version = tag.replace(/^v/, "");
   const download = (name: string) => `https://github.com/${repository}/releases/download/${name}`;
 
   const checksums = parseChecksums(await (await fetchWithRetry(download(`${tag}/SHA256SUMS.txt`))).text());
   const problems: string[] = [];
   const checkedAssets = new Set<string>();
-  for (const target of UPDATER_TARGETS) {
+  for (const target of targets) {
     const manifestUrl = download(`updater-manifests/${target}-${channel}.json`);
     const manifest = (await (await fetchWithRetry(manifestUrl)).json()) as PublishedManifest;
     const channelTarget = `${target}-${channel}`;
+    if (typeof manifest.version === "string" && compareReleaseVersions(manifest.version, version) > 0) {
+      console.log(`${channelTarget}: already announces the newer ${manifest.version}`);
+      continue;
+    }
     problems.push(...publishedManifestProblems(channelTarget, manifest, { version, tag, repository }));
     const url = manifest.platforms?.[channelTarget]?.url;
     if (typeof url !== "string" || checkedAssets.has(url)) continue;
@@ -86,7 +85,7 @@ async function main(argv: string[]) {
     for (const problem of problems) console.error(`::error::${problem}`);
     process.exit(1);
   }
-  console.log(`Verified published ${channel} updater manifests for ${tag}`);
+  console.log(`Verified published ${channel} updater manifests for ${tag}: ${targets.join(", ")}`);
 }
 
 if (import.meta.main) {

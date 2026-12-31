@@ -40,24 +40,7 @@ jobs:
 
       - name: Classify changed files
         id: scope
-        run: |
-          set -euo pipefail
-          native=false
-          browser=false
-          # Assign first: a failed diff must fail this job, which makes every check run. --no-renames lists both paths of a move.
-          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
-          while IFS= read -r file; do
-            case "$file" in
-              # Crate READMEs are part of the published package, so they are not just documentation.
-              src-tauri/*|packages/*) native=true; browser=true ;;
-              docs/*|*.md|mkdocs.yml|requirements-docs.txt) ;;
-              src/*|tests/*|public/*|index.html) browser=true ;;
-              # Anything not known to be safe runs every check.
-              *) native=true; browser=true ;;
-            esac
-          done <<< "$files"
-          echo "native=$native" | tee -a "$GITHUB_OUTPUT"
-          echo "browser=$browser" | tee -a "$GITHUB_OUTPUT"
+        run: bash scripts/changed-areas.sh
 
   workflow-lint:
     name: Workflow lint
@@ -83,7 +66,7 @@ jobs:
           ./actionlint -color
 
       - name: Release gate regression tests
-        run: node --test scripts/verify-release-ci.test.mjs scripts/retry-unassigned-run.test.mjs
+        run: node --test scripts/verify-release-ci.test.mjs scripts/retry-unassigned-run.test.mjs scripts/rust-cache.test.mjs
 
   web-check:
     name: Web checks
@@ -172,13 +155,12 @@ jobs:
           toolchain: 1.94.0
           components: clippy, rustfmt
 
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Restore Rust cache
+        id: rust-cache
+        uses: ./.github/actions/rust-cache
         with:
-          workspaces: src-tauri
-          # Compiled dependencies are reused by check, clippy, tests and the desktop build.
-          cache-on-failure: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          name: linux-check
+          max-gb: "14"
 
       - name: Rust formatting
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
@@ -218,6 +200,12 @@ jobs:
         # This build is never shipped, so only the app crate skips optimization; cached dependencies stay valid.
         run: bun tauri build --no-bundle -- --config profile.release.package.repressurizer.opt-level=0
 
+      - name: Save Rust cache
+        uses: ./.github/actions/rust-cache-save
+        with:
+          key: ${{ steps.rust-cache.outputs.key }}
+          hit: ${{ steps.rust-cache.outputs.hit }}
+
   windows-app-check:
     name: Windows app check
     needs: changes
@@ -240,17 +228,22 @@ jobs:
           toolchain: 1.94.0
           components: clippy
 
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Restore Rust cache
+        id: rust-cache
+        uses: ./.github/actions/rust-cache
         with:
-          workspaces: src-tauri
-          cache-on-failure: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          name: windows-check
 
       - name: Rust lint on Windows
         env:
           TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Save Rust cache
+        uses: ./.github/actions/rust-cache-save
+        with:
+          key: ${{ steps.rust-cache.outputs.key }}
+          hit: ${{ steps.rust-cache.outputs.hit }}
 
   rust-integration-check:
     name: Rust integration crate
@@ -287,129 +280,6 @@ jobs:
 
       - name: Rust integration crate publish dry-run
         run: cargo publish --dry-run --manifest-path packages/rust/Cargo.toml
-
-  macos-app-check:
-    name: macOS app check
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.native != 'false' }}
-    # Even attempts use the ARM pool, so a retry does not wait for the same missing capacity.
-    # The repository variable MACOS_RUNNER forces one pool without a commit.
-    runs-on: ${{ vars.MACOS_RUNNER || (contains(fromJSON('["2","4","6"]'), github.run_attempt) && 'macos-15' || 'macos-15-intel') }}
-    timeout-minutes: 45
-    env:
-      # Must match bundle.macOS.minimumSystemVersion. Tauri sets it only for its own cargo calls, and native
-      # crates rebuild whenever it changes, which recompiled most dependencies on every build.
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        env:
-          GIT_CONFIG_COUNT: 1
-          GIT_CONFIG_KEY_0: init.defaultBranch
-          GIT_CONFIG_VALUE_0: main
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          toolchain: 1.94.0
-          components: clippy
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-          # Own cache: restoring the universal release artifacts took longer than the checks themselves.
-          cache-on-failure: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Rust lint on macOS
-        env:
-          TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-
-      - name: Run macOS detector and guard tests
-        env:
-          TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
-        run: cargo test --manifest-path src-tauri/Cargo.toml steam
-
-  macos-bundle-check:
-    name: macOS universal bundle
-    if: ${{ github.event_name != 'pull_request' }}
-    # Pull requests only lint and test the macOS code; the signed universal bundle is built on main,
-    # where the release gate requires a green CI run before anything is published.
-    # Even attempts use the ARM pool, so a retry does not wait for the same missing capacity.
-    # The repository variable MACOS_RUNNER forces one pool without a commit.
-    runs-on: ${{ vars.MACOS_RUNNER || (contains(fromJSON('["2","4","6"]'), github.run_attempt) && 'macos-15' || 'macos-15-intel') }}
-    # A cold universal build plus the cache upload can exceed 45 minutes on Intel runners.
-    # Cancelling during the upload loses the cache, so the next run would start cold again.
-    timeout-minutes: 120
-    env:
-      # Must match bundle.macOS.minimumSystemVersion. Tauri sets it only for its own cargo calls, and native
-      # crates rebuild whenever it changes, which recompiled most dependencies on every build.
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        env:
-          GIT_CONFIG_COUNT: 1
-          GIT_CONFIG_KEY_0: init.defaultBranch
-          GIT_CONFIG_VALUE_0: main
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: .bun-version
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          toolchain: 1.94.0
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-
-      - name: Cache Bun
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-          # Shared with the release macOS job, which builds the same universal bundle.
-          shared-key: macos-universal
-          cache-on-failure: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Build ad-hoc signed universal bundles
-        run: bun run build:macos:ci
-
-      - name: Smoke-test app and DMG structure
-        run: |
-          set -e
-          bundle_dir="src-tauri/target/universal-apple-darwin/release/bundle"
-          app_path=$(find "$bundle_dir/macos" -maxdepth 1 -type d -name '*.app' -print -quit)
-          dmg_path=$(find "$bundle_dir/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit)
-          test -n "$app_path"
-          test -n "$dmg_path"
-          binary_path="$app_path/Contents/MacOS/repressurizer"
-          test -x "$binary_path"
-          for name in repressurizer repressurizer-cli repressurizer-mcp; do
-            lipo "$app_path/Contents/MacOS/$name" -verify_arch x86_64 arm64
-          done
-          codesign --verify --deep --strict --verbose=2 "$app_path"
-          mount_point=$(mktemp -d)
-          hdiutil attach "$dmg_path" -nobrowse -readonly -mountpoint "$mount_point"
-          test -d "$mount_point/Repressurizer.app"
-          hdiutil detach "$mount_point"
-          rmdir "$mount_point"
 
   browser-shards:
     name: Browser tests (${{ matrix.shard }}/5)

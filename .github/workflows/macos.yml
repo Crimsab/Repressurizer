@@ -1,0 +1,175 @@
+name: macOS
+
+# Separate from CI so that a slow or missing Mac never holds back a release: Tag Release waits only for CI.
+# "macOS app check" is still required before a pull request can be merged.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Changed areas
+    # Only pull requests are filtered. On main this job is skipped, its outputs stay empty and every check runs.
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      bundle: ${{ steps.scope.outputs.bundle }}
+      native: ${{ steps.scope.outputs.native }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: init.defaultBranch
+          GIT_CONFIG_VALUE_0: main
+        with:
+          fetch-depth: 2
+
+      - name: Classify changed files
+        id: scope
+        run: bash scripts/changed-areas.sh
+
+  macos-app-check:
+    name: macOS app check
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.native != 'false' }}
+    # Even attempts use the ARM pool, so a retry does not wait for the same missing capacity.
+    # The repository variable MACOS_RUNNER forces one pool without a commit.
+    runs-on: ${{ vars.MACOS_RUNNER || (contains(fromJSON('["2","4","6"]'), github.run_attempt) && 'macos-15' || 'macos-15-intel') }}
+    timeout-minutes: 45
+    env:
+      # Must match bundle.macOS.minimumSystemVersion. Tauri sets it only for its own cargo calls, and native
+      # crates rebuild whenever it changes, which recompiled most dependencies on every build.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: init.defaultBranch
+          GIT_CONFIG_VALUE_0: main
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+        with:
+          toolchain: 1.94.0
+          components: clippy
+
+      - name: Restore Rust cache
+        id: rust-cache
+        uses: ./.github/actions/rust-cache
+        with:
+          name: macos-check
+
+      - name: Rust lint on macOS
+        env:
+          TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Run macOS detector and guard tests
+        env:
+          TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
+        run: cargo test --manifest-path src-tauri/Cargo.toml steam
+
+      - name: Save Rust cache
+        uses: ./.github/actions/rust-cache-save
+        with:
+          key: ${{ steps.rust-cache.outputs.key }}
+          hit: ${{ steps.rust-cache.outputs.hit }}
+
+  macos-bundle-check:
+    name: macOS universal bundle
+    needs: changes
+    # The release builds this bundle again after the merge, so main does not repeat it. Release pull requests
+    # change the version files and always run it, which finds packaging problems before anything is tagged.
+    if: ${{ !cancelled() && github.event_name != 'push' && needs.changes.outputs.bundle != 'false' }}
+    # Even attempts use the ARM pool, so a retry does not wait for the same missing capacity.
+    # The repository variable MACOS_RUNNER forces one pool without a commit.
+    runs-on: ${{ vars.MACOS_RUNNER || (contains(fromJSON('["2","4","6"]'), github.run_attempt) && 'macos-15' || 'macos-15-intel') }}
+    # A cold universal build plus the cache upload can exceed 45 minutes on Intel runners.
+    # Cancelling during the upload loses the cache, so the next run would start cold again.
+    timeout-minutes: 120
+    env:
+      # Must match bundle.macOS.minimumSystemVersion. Tauri sets it only for its own cargo calls, and native
+      # crates rebuild whenever it changes, which recompiled most dependencies on every build.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: init.defaultBranch
+          GIT_CONFIG_VALUE_0: main
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+        with:
+          toolchain: 1.94.0
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Bun
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Restore Rust cache
+        id: rust-cache
+        uses: ./.github/actions/rust-cache
+        with:
+          name: macos-universal
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build ad-hoc signed universal bundles
+        run: bun run build:macos:ci
+
+      - name: Smoke-test app and DMG structure
+        run: |
+          set -e
+          bundle_dir="src-tauri/target/universal-apple-darwin/release/bundle"
+          app_path=$(find "$bundle_dir/macos" -maxdepth 1 -type d -name '*.app' -print -quit)
+          dmg_path=$(find "$bundle_dir/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit)
+          test -n "$app_path"
+          test -n "$dmg_path"
+          binary_path="$app_path/Contents/MacOS/repressurizer"
+          test -x "$binary_path"
+          for name in repressurizer repressurizer-cli repressurizer-mcp; do
+            lipo "$app_path/Contents/MacOS/$name" -verify_arch x86_64 arm64
+          done
+          codesign --verify --deep --strict --verbose=2 "$app_path"
+          mount_point=$(mktemp -d)
+          hdiutil attach "$dmg_path" -nobrowse -readonly -mountpoint "$mount_point"
+          test -d "$mount_point/Repressurizer.app"
+          hdiutil detach "$mount_point"
+          rmdir "$mount_point"
+
+      - name: Save Rust cache
+        uses: ./.github/actions/rust-cache-save
+        with:
+          key: ${{ steps.rust-cache.outputs.key }}
+          hit: ${{ steps.rust-cache.outputs.hit }}

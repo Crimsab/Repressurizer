@@ -25,13 +25,21 @@ A request labelled `feat` can still be a patch. The size of the change for users
 
 1. Keep `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and the app entry in `src-tauri/Cargo.lock` on the same version.
 2. Merge the version change into `main`.
-3. Let **CI** finish successfully for the exact merged commit. It checks workflow syntax, release-gate regressions, TypeScript, localization, unit tests, Rust, the Linux executable, macOS bundles, and browser smoke tests.
+3. Let **CI** finish successfully for the exact merged commit. It checks workflow syntax, release-gate regressions, TypeScript, localization, unit tests, Rust, the Linux executable, Windows code, and browser smoke tests. The **macOS** workflow runs separately and does not delay the tag; its **macOS app check** is required before a pull request can be merged.
 4. Check **Documentation** separately when its path filters apply. The strict documentation build, documentation audit, browser checks, and Pages deployment are in `docs.yml`, not `ci.yml`; they are not an automatic prerequisite of tag reconciliation.
 5. **Tag Release** accepts only successful main-branch push/manual CI from this repository. Manual reconciliation also verifies CI before creating any desktop or integration tags. Fork and pull-request runs do not authorize publication.
 6. Reconciliation creates a missing desktop tag, or retries a missing/draft desktop release for an existing tag after verifying that tag's exact commit. It does not move tags, overwrite published releases, or duplicate an active release run.
-7. **Release** is dispatched from `main` with the tag as input and builds Windows MSI/portable/CLI, Linux AppImage/Debian/CLI, and universal macOS bundles with their companions. It publishes release notes, updater manifests, checksums, and optional VirusTotal results. The three platform builds run in parallel, and a separate **Publish release** job assembles their artifacts. Running from `main` lets each build reuse the compiled Rust dependencies saved by earlier main-branch runs; the checkout still uses the exact tag commit. After publishing, **Verify published release** downloads the four public channel manifests and their installers the way installed apps do, and fails the run if a manifest announces another version, points at another tag, carries a signature without the release version, or does not match `SHA256SUMS.txt`.
+7. **Release** is dispatched from `main` with the tag as input and builds Windows MSI/portable/CLI, Linux AppImage/Debian/CLI, and universal macOS bundles with their companions in parallel. Running from `main` lets each build reuse the compiled Rust dependencies saved by earlier main-branch runs; the checkout still uses the exact tag commit.
+8. **Publish Windows and Linux** publishes the release as soon as those two builds are ready, with release notes, updater manifests, checksums, and optional VirusTotal results. **Add macOS to the release** then adds the DMG, the updater archive, and their checksums to the same release when the Mac build finishes.
+9. **Verify published release** and **Verify published macOS files** download the public channel manifests and their installers the way installed apps do. They fail the run if a manifest announces another version, points at another tag, carries a signature without the release version, or does not match `SHA256SUMS.txt`.
 
-The macOS job is a required release gate. It verifies both Intel and Apple Silicon slices, the ad-hoc app signature, DMG contents, updater archive, and updater signature before the publish job assembles the final release. The app is not Apple-notarized, so the first launch requires explicit approval in macOS Privacy & Security. See [macOS packaging](macos.md).
+Until the macOS files are added, installed Mac apps keep seeing the previous version, because each platform has its own channel manifest. The macOS job still verifies both Intel and Apple Silicon slices, the ad-hoc app signature, DMG contents, updater archive, and updater signature before anything is added. The app is not Apple-notarized, so the first launch requires explicit approval in macOS Privacy & Security. See [macOS packaging](macos.md).
+
+When only the macOS part fails, the published Windows and Linux files stay as they are. **Retry missing runners** restarts the job when GitHub had no free Mac. After any other failure, fix the cause; if the tagged code is fine, restart only the failed jobs within a day, while the build artifacts still exist:
+
+```bash
+gh run rerun RUN_ID --repo Crimsab/Repressurizer --failed
+```
 
 Manual release runs require an existing `v<version>` tag. A secret-free preflight validates its syntax and version, resolves it to an immutable commit SHA, and requires a successful CI run for that commit. Every platform checks out that resolved SHA. Do not move an existing tag merely to retry a failed build.
 
@@ -66,6 +74,8 @@ For a published release with a separately diagnosed artifact or registry problem
 gh workflow run release.yml --repo Crimsab/Repressurizer --ref main -f release_tag=v0.8.6
 ```
 
+The build scripts come from the tag, so this works for releases after v1.5.0. The workflows of v1.5.0 and older always take the Latest label and overwrite every channel manifest: run one (`--ref v1.5.0 -f release_tag=v1.5.0`) only while no newer stable release exists. Otherwise publish a fixed version.
+
 Re-running CI for an older commit does not validate a newer release commit. If Actions is unavailable, run the [local test suites](testing.md) and record the tested SHA and environment. Local test evidence is useful but does not automatically satisfy the GitHub release gate. Do not fabricate successful checks, remove signing requirements, or publish unsigned test binaries as stable to conceal a blocked pipeline.
 
 ## Beta desktop release
@@ -79,7 +89,7 @@ Promotion does not copy or rename beta binaries into stable. Set the base versio
 
 ## Channel manifest isolation
 
-Installed apps request platform-and-channel targets such as `windows-x86_64-stable` or `linux-x86_64-beta`. The `updater-manifests` registry release holds one small manifest per target. Each release updates only its four channel files; artifact URLs point to the version tag that produced them. Stable releases also carry the legacy `latest.json` for older apps.
+Installed apps request platform-and-channel targets such as `windows-x86_64-stable` or `linux-x86_64-beta`. The `updater-manifests` registry release holds one small manifest per target. Each release updates only its four channel files: Windows and Linux first, macOS when its build is ready. A manifest that already announces a newer version is left alone, so a slow build cannot offer an older app. Artifact URLs point to the version tag that produced them. Stable releases also carry the legacy `latest.json` for Windows apps from before 0.6.0, which had no channels; it lists Windows and Linux.
 
 The release workflow validates version, tag, channel, platform target, artifact presence, download tag, and updater signature. Mixing stable and beta targets fails validation.
 
