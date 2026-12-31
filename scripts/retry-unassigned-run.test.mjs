@@ -16,8 +16,14 @@ test('do not revive a cancelled or timed out job', () => assert.equal(action({},
 test('leave outdated or deleted CI branches alone', () => {
   assert.equal(action({}, [unassigned], 'b'.repeat(40)), 'stop');
   assert.equal(action({}, [unassigned], null), 'stop');
+  assert.equal(action({ name: 'macOS' }, [unassigned], 'b'.repeat(40)), 'stop');
 });
 test('retry a release after main moved on', () => assert.equal(action({ name: 'Release' }, [unassigned], 'b'.repeat(40)), 'retry'));
+test('retry only the Mac when Windows and Linux are already published', () => assert.equal(action({ name: 'Release' }, [passed, unassigned, { name: 'Add macOS to the release', conclusion: 'skipped', annotations: [] }]), 'retry'));
+test('a retried macOS run never starts a release', async () => {
+  const { calls } = await simulate([run({ name: 'macOS' }), run({ name: 'macOS', run_attempt: 2, conclusion: 'success' })]);
+  assert.deepEqual(calls, ['rerun']);
+});
 test('stop at the attempt limit', () => assert.equal(action({ run_attempt: MAX_ATTEMPTS }), 'stop'));
 
 async function simulate(states, tip = sha) {

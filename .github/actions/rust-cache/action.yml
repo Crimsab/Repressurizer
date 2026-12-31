@@ -1,0 +1,46 @@
+name: Restore Rust cache
+description: Restores compiled dependencies, reusing the previous ones when Cargo.lock changed.
+
+inputs:
+  name:
+    description: Jobs with the same name share one cache
+    required: true
+  max-gb:
+    description: Start clean when the restored artifacts are larger than this
+    default: "8"
+
+outputs:
+  key:
+    description: Exact key for this set of dependencies
+    value: ${{ steps.key.outputs.key }}
+  hit:
+    description: true when this exact set of dependencies was already cached
+    value: ${{ steps.restore.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        CACHE_NAME: ${{ inputs.name }}
+      run: |
+        node scripts/rust-cache.mjs key
+        echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        # Must match the save action: the paths are part of the cache identity.
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git/db
+          src-tauri/target
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+
+    - if: ${{ steps.restore.outputs.cache-hit != 'true' }}
+      shell: bash
+      env:
+        MAX_GB: ${{ inputs.max-gb }}
+      run: node scripts/rust-cache.mjs limit "$MAX_GB"

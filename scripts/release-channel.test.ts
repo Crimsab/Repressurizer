@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
+  compareReleaseVersions,
   releaseChannelForVersion,
   writeChannelUpdaterManifests,
 } from "./release-channel";
@@ -53,5 +54,19 @@ describe("release channels", () => {
     expect(manifest.channel).toBe("beta");
     expect(Object.keys(manifest.platforms)).toEqual(["windows-x86_64-beta"]);
     expect(JSON.stringify(manifest)).not.toContain("-stable");
+
+    // macOS is published on its own, from a source manifest that lists only macOS.
+    const macOnly = join(directory, "macos.json");
+    writeFileSync(macOnly, JSON.stringify({ version: "0.7.0-beta.2", platforms: { "darwin-x86_64": platforms["darwin-x86_64"] } }), "utf8");
+    const mac = { manifestPath: macOnly, outputDirectory: directory, channel: "beta" as const };
+    expect(writeChannelUpdaterManifests({ ...mac, platforms: ["darwin-x86_64"] })).toEqual([join(directory, "darwin-x86_64-beta.json")]);
+    expect(() => writeChannelUpdaterManifests(mac)).toThrow(/missing windows-x86_64/);
+    expect(() => writeChannelUpdaterManifests({ ...mac, platforms: ["macos"] })).toThrow(/Unknown release platform/);
+  });
+
+  it("orders versions numerically and puts a stable release after its betas", () => {
+    const ordered = ["1.5.0-beta.2", "1.5.0-beta.10", "1.5.0", "1.5.1", "1.10.0", "2.0.0"];
+    expect([...ordered].reverse().sort(compareReleaseVersions)).toEqual(ordered);
+    expect(compareReleaseVersions("v1.5.0", "1.5.0")).toBe(0);
   });
 });

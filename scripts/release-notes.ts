@@ -50,6 +50,7 @@ const releaseNotes = [
   "- `Repressurizer_*_amd64.AppImage`: portable Linux desktop app with built-in updates",
   "- `Repressurizer_*_amd64.deb`: Debian/Ubuntu desktop package",
   "- `Repressurizer-cli-linux-x86_64.tar.gz`: Linux command-line tools",
+  "- `Repressurizer_*_universal.dmg`: macOS app for Intel and Apple Silicon, added a little after the other files",
   "- `latest.json`: updater manifest",
   "",
   "## Install Notes",
