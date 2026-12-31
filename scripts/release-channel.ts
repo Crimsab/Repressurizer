@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { viewRelease } from "./github-release";
 
 export type ReleaseChannel = "stable" | "beta";
 
@@ -118,8 +119,8 @@ if (import.meta.main) {
     console.log(`Wrote ${outputs.length} ${channel} updater manifests`);
   } else if (command === "is-latest") {
     // A release that finishes after a newer one must not take back GitHub's "Latest" label.
-    const current = optionValues(argv, "current")[0];
-    process.stdout.write(String(!current || compareReleaseVersions(option(argv, "version"), current) >= 0));
+    const current = viewRelease(option(argv, "repo"));
+    process.stdout.write(String(!current || compareReleaseVersions(option(argv, "version"), current.tagName) >= 0));
   } else {
     throw new Error("Usage: release-channel.ts identify|manifests|is-latest ...");
   }

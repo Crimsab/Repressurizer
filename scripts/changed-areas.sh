@@ -19,7 +19,7 @@ while IFS= read -r file; do
   case "$file" in
     # What decides whether the macOS app can be packaged. Every release changes the version files.
     src-tauri/Cargo.*|src-tauri/tauri*.json|src-tauri/build.rs|src-tauri/icons/*|packages/rust/Cargo.*) bundle=true ;;
-    package.json|bun.lock|rust-toolchain.toml|scripts/prepare-macos-universal-cli.ts|scripts/rust-cache.mjs) bundle=true ;;
+    package.json|bun.lock|.bun-version|rust-toolchain.toml|scripts/prepare-macos-universal-cli.ts|scripts/rust-cache.mjs) bundle=true ;;
     .github/workflows/macos.yml|.github/workflows/release.yml|.github/actions/*) bundle=true ;;
   esac
 done <<< "$files"

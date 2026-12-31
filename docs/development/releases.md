@@ -74,7 +74,7 @@ For a published release with a separately diagnosed artifact or registry problem
 gh workflow run release.yml --repo Crimsab/Repressurizer --ref main -f release_tag=v0.8.6
 ```
 
-The build scripts come from the tag. To rebuild v1.5.0 or older, also use that tag's workflow: `--ref v1.5.0 -f release_tag=v1.5.0`.
+The build scripts come from the tag, so this works for releases after v1.5.0. The workflows of v1.5.0 and older always take the Latest label and overwrite every channel manifest: run one (`--ref v1.5.0 -f release_tag=v1.5.0`) only while no newer stable release exists. Otherwise publish a fixed version.
 
 Re-running CI for an older commit does not validate a newer release commit. If Actions is unavailable, run the [local test suites](testing.md) and record the tested SHA and environment. Local test evidence is useful but does not automatically satisfy the GitHub release gate. Do not fabricate successful checks, remove signing requirements, or publish unsigned test binaries as stable to conceal a blocked pipeline.
 

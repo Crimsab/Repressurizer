@@ -1,6 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { gh, readReleaseAsset, viewRelease } from "./github-release";
 import { compareReleaseVersions, option, optionValues, releasePlatforms } from "./release-channel";
 
 export interface ManifestRegistry {
@@ -45,28 +45,15 @@ export function publishChannelManifests(options: {
 }
 
 function githubRegistry(repository: string, tag: string): ManifestRegistry {
-  const run = (args: string[]) => spawnSync("gh", [...args, "--repo", repository], { encoding: "utf8", timeout: 120_000 });
-  const gh = (args: string[]) => {
-    const result = run(args);
-    if (result.error) throw result.error;
-    if (result.status !== 0) throw new Error(`gh ${args.slice(0, 2).join(" ")} failed: ${result.stderr.trim()}`);
-    return result.stdout;
-  };
   return {
-    assets() {
-      const result = run(["release", "view", tag, "--json", "assets"]);
-      if (result.error) throw result.error;
-      if (result.status === 0) return (JSON.parse(result.stdout).assets as { name: string }[]).map((asset) => asset.name);
-      if (/release not found/i.test(result.stderr)) return null;
-      throw new Error(`gh release view failed: ${result.stderr.trim()}`);
-    },
+    assets: () => viewRelease(repository, tag)?.assets ?? null,
     create: () => void gh([
-      "release", "create", tag, "--prerelease", "--latest=false",
+      "release", "create", tag, "--repo", repository, "--prerelease", "--latest=false",
       "--title", "Repressurizer updater channel manifests",
       "--notes", "Machine-readable signed updater manifests. Use the normal versioned releases for downloads and release notes.",
     ]),
-    read: (name) => gh(["release", "download", tag, "--pattern", name, "--output", "-"]),
-    upload: (path) => void gh(["release", "upload", tag, path, "--clobber"]),
+    read: (name) => readReleaseAsset(repository, tag, name),
+    upload: (path) => void gh(["release", "upload", tag, path, "--repo", repository, "--clobber"]),
   };
 }
 

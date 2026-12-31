@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createUpdaterManifest } from "./create-updater-manifest";
+import { mergeChecksums } from "./release-checksums";
 import { publishChannelManifests, type ManifestRegistry } from "./publish-channel-manifests";
 
 const temporaryDirectories: string[] = [];
@@ -76,5 +77,20 @@ describe("updater manifest creation", () => {
   it("refuses an unsigned update", () => {
     const artifactsDirectory = directoryWith(["Repressurizer_1.5.1_amd64.AppImage"]);
     expect(() => createUpdaterManifest({ ...base, artifactsDirectory, platforms: ["linux-x86_64"] })).toThrow(/Missing updater signature/);
+  });
+});
+
+describe("release checksums", () => {
+  const digest = (letter: string) => letter.repeat(64);
+
+  it("keeps the files of the other job, replaces its own, and forgets files that are gone", () => {
+    const artifactsDirectory = directoryWith(["Repressurizer.msi", "SHA256SUMS.txt"]);
+    const checksums = [["a", "Repressurizer.dmg"], ["b", "Repressurizer.msi"], ["c", "removed.zip"]]
+      .map(([letter, name]) => `${digest(letter)}  ${name}\r\n`).join("");
+    const lines = mergeChecksums({ artifactsDirectory, published: { assets: ["Repressurizer.dmg", "Repressurizer.msi"], checksums } }).trimEnd().split("\n");
+    expect(lines[0]).toBe(`${digest("a")}  Repressurizer.dmg`);
+    expect(lines[1]).toMatch(/^[0-9a-f]{64} {2}Repressurizer\.msi$/);
+    expect(lines[1]).not.toContain(digest("b"));
+    expect(lines).toHaveLength(2);
   });
 });

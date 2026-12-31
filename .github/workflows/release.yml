@@ -411,6 +411,11 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 45
     needs: [preflight, linux, windows]
+    # One publication at a time, across versions: each one compares itself with what is already public.
+    concurrency:
+      group: release-publication
+      cancel-in-progress: false
+      queue: max
     env:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       RELEASE_CHANNEL: ${{ needs.preflight.outputs.channel }}
@@ -473,16 +478,11 @@ jobs:
           done
 
       - name: Create artifact checksums
-        shell: pwsh
-        run: |
-          $lines = Get-ChildItem artifacts -File |
-            Where-Object { $_.Name -ne "SHA256SUMS.txt" } |
-            Sort-Object Name |
-            ForEach-Object {
-              $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
-              "$hash  $($_.Name)"
-            }
-          Set-Content -Path artifacts\SHA256SUMS.txt -Value $lines -Encoding utf8
+        # Keeps the entries of files that another job already added to this release.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release-checksums.ts --repo "$REPOSITORY" --tag "$RELEASE_TAG" --artifacts artifacts
 
       - name: Create release notes
         id: notes
@@ -729,8 +729,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          current=$(gh release view --repo "$REPOSITORY" --json tagName --jq .tagName || true)
-          newest=$(bun scripts/release-channel.ts is-latest --version "$RELEASE_VERSION" --current "$current")
+          newest=$(bun scripts/release-channel.ts is-latest --repo "$REPOSITORY" --version "$RELEASE_VERSION")
           echo "newest=$newest" | tee -a "$GITHUB_OUTPUT"
 
       - name: Publish GitHub release
@@ -792,6 +791,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [preflight, publish, macos]
+    # One publication at a time, across versions: each one compares itself with what is already public.
+    concurrency:
+      group: release-publication
+      cancel-in-progress: false
+      queue: max
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_CHANNEL: ${{ needs.preflight.outputs.channel }}
@@ -832,17 +836,12 @@ jobs:
               --channel "$RELEASE_CHANNEL" --platform "$target-$RELEASE_CHANNEL"
           done
 
-      - name: Add the files and their checksums
-        # Checksums are merged by file name, so running this job again gives the same list.
-        run: |
-          set -euo pipefail
-          gh release download "$RELEASE_TAG" --repo "$REPOSITORY" --pattern SHA256SUMS.txt --output published-sums.txt
-          (cd artifacts && sha256sum -- *) > macos-sums.txt
-          tr -d '\r' < published-sums.txt |
-            awk 'NR == FNR { added[$2]; next } NF && !($2 in added)' macos-sums.txt - |
-            cat - macos-sums.txt | sort -k2 > SHA256SUMS.txt
-          gh release upload "$RELEASE_TAG" --repo "$REPOSITORY" --clobber artifacts/*
-          gh release upload "$RELEASE_TAG" --repo "$REPOSITORY" --clobber SHA256SUMS.txt
+      - name: Create artifact checksums
+        # Keeps the entries of files that another job already added to this release.
+        run: bun scripts/release-checksums.ts --repo "$REPOSITORY" --tag "$RELEASE_TAG" --artifacts artifacts
+
+      - name: Add the files to the release
+        run: gh release upload "$RELEASE_TAG" --repo "$REPOSITORY" --clobber artifacts/*
 
       - name: Tell installed apps about the release
         run: >-
