@@ -1,4 +1,6 @@
 const RELEASE_HIGHLIGHTS: Record<string, string> = {
+  "1.5.0":
+    "Choose the columns of the list view. Right-click any column heading, or use the columns button at the end of the row, and tick what you want to see: release date, last played, Metacritic, achievements, price, your rating, developer, genres and more. Your choice is remembered, and the list scrolls sideways when the columns need more room. On Linux, zbus and zvariant are updated to versions with security fixes.",
   "1.4.0":
     "Turn your categories into local tags in one step. Right-click a category, or several selected ones, and choose Add as tags. You can pick every category at once, check the resulting tags first and undo afterwards. Your categories stay as they are. This release also updates zbus, a library used on Linux, to a version with a security fix.",
   "1.3.0":

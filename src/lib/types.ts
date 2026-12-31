@@ -1,3 +1,4 @@
+import type { ListColumnId } from "./listColumns";
 export interface SteamUser {
   id3: string;
   id64: string;
@@ -462,6 +463,8 @@ export interface AppSettings {
   toolbarPinnedToolIds: string[];
   toolbarHiddenToolIds: string[];
   toolbarVisibleCount: number;
+  /** Optional columns of the library list view. */
+  listColumns: ListColumnId[];
   // Fetch settings
   hltbConcurrency: number;
   achievementsConcurrency: number;

@@ -1,8 +1,7 @@
 import { memo, useDeferredValue } from "react";
-import { categoriesForGame } from "../../lib/collectionIndex";
 import { useVirtualLibrary } from "./useVirtualLibrary";
 import { lazy, Suspense, useMemo, useState, useCallback, useRef } from "react";
-import { useGameStore, type SortBy } from "../../stores/gameStore";
+import { useGameStore } from "../../stores/gameStore";
 import { useDiaryStore } from "../../stores/diaryStore";
 import { createLibraryFilter } from "./libraryFilter";
 import { useCategoryStore } from "../../stores/categoryStore";
@@ -19,15 +18,15 @@ import { useSettingsStore } from "../../stores/settingsStore";
 import { MAX_FAIL_RUNS, useFailedGamesStore } from "../../stores/failedGamesStore";
 import { useAdvancedFilterStore } from "../../stores/advancedFilterStore";
 import { GameCard } from "./GameCard";
+import { GameListCells, GameListHeader, nameCellStyle, useListColumns } from "./GameListColumns";
 import { GameQuickActions, useGameLabels } from "./GameQuickActions";
 import { Tooltip } from "../ui/Tooltip";
 import type { OwnedGame } from "../../lib/types";
 import { useT } from "../../lib/i18n";
-import { MagnifyingGlass, FolderOpen, Clock, UsersThree } from "@phosphor-icons/react";
+import { MagnifyingGlass, FolderOpen, UsersThree } from "@phosphor-icons/react";
 import { extractReleaseYear, parseSearchQuery } from "../../lib/search";
 import { possibleDuplicateAppIds } from "../../lib/gameIdentity";
-import { scoreForRating, steamReviewTone } from "../../lib/steamRatings";
-import { compactNumber, fullNumber, STEAM_REVIEW_TONE_CLASS } from "../../lib/steamReviewDisplay";
+import { scoreForRating } from "../../lib/steamRatings";
 import { priceSnapshotForCurrency } from "../../lib/prices";
 import { getHltbHours } from "../../lib/hltb";
 import { bestAvailableReleaseDate } from "../../lib/releaseDates";
@@ -100,6 +99,7 @@ export function GameGrid() {
   const removedFromDiary = useDiaryStore((s) => searchFilter?.diaryStatus ? s.boardPrefs.removedAppIds : null);
   const lastClickedId = useRef<number | null>(null);
 
+  const list = useListColumns();
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [detailGame, setDetailGame] = useState<OwnedGame | null>(null);
   const duplicateAppIds = useMemo(() => possibleDuplicateAppIds(Object.values(games)), [games]);
@@ -263,7 +263,7 @@ export function GameGrid() {
   return (
     <>
       {viewMode === "list" ? (
-        <div className="@container">
+        <div className="@container" style={{ minWidth: list.minWidth }}>
           <GameListHeader />
           <div
             ref={virtual.containerRef}
@@ -340,56 +340,6 @@ export function GameGrid() {
 }
 
 
-// Use the library width, since a resizable sidebar also takes up window space.
-const LIST_COLUMNS = {
-  reviews: "hidden w-36 shrink-0 @[680px]:block @[960px]:w-40",
-  reviewCount: "hidden w-24 shrink-0 text-right @[840px]:block @[960px]:w-32",
-  hltb: "hidden w-20 shrink-0 text-right @[520px]:block",
-  playtime: "w-20 shrink-0 text-right",
-  collections: "hidden w-1/5 min-w-0 shrink-0 items-center gap-1 overflow-hidden @[400px]:flex",
-} as const;
-
-function formatListHours(hours: number): string {
-  return `${hours >= 100 ? Math.round(hours) : Math.round(hours * 10) / 10}h`;
-}
-
-function GameListHeader() {
-  const t = useT();
-  const sortBy = useGameStore((s) => s.sortBy);
-  const sortAsc = useGameStore((s) => s.sortAsc);
-  const setSortBy = useGameStore((s) => s.setSortBy);
-  const toggleSortAsc = useGameStore((s) => s.toggleSortAsc);
-  const labelColumn = `${t("setup.collections.title")} · ${t("detail.tags")}`;
-  const column = (key: SortBy, label: string, className: string) => {
-    const active = sortBy === key;
-    return (
-      <button
-        type="button"
-        aria-pressed={active}
-        title={label}
-        onClick={() => (active ? toggleSortAsc() : setSortBy(key))}
-        className={`${className} focus-ring truncate transition-colors hover:text-repressurizer-text ${active ? "text-repressurizer-text" : ""}`}
-      >
-        {label}
-        {active && <span aria-hidden="true">{sortAsc ? " ↑" : " ↓"}</span>}
-      </button>
-    );
-  };
-  return (
-    <div data-testid="game-list-header" className="sticky top-0 z-10 mb-0.5 flex h-8 items-center gap-2 bg-repressurizer-bg/95 px-3 text-xs font-medium text-repressurizer-text-faint backdrop-blur">
-      {column("name", t("sort.name"), "min-w-0 flex-1 text-left")}
-      {column("steamReviews", t("sort.steamReviews"), `${LIST_COLUMNS.reviews} text-left`)}
-      {column("reviewCount", t("sort.reviewCount"), LIST_COLUMNS.reviewCount)}
-      {column("hltb", t("sort.hltb"), LIST_COLUMNS.hltb)}
-      {column("playtime", t("sort.playtime"), LIST_COLUMNS.playtime)}
-      <span className={LIST_COLUMNS.collections} title={labelColumn}>
-        <span className="truncate">{labelColumn}</span>
-      </span>
-      <span className="w-14 shrink-0" aria-hidden />
-    </div>
-  );
-}
-
 const GameListRow = memo(function GameListRow({
   game,
   onContextMenu,
@@ -408,24 +358,14 @@ const GameListRow = memo(function GameListRow({
   const toggleGameSelection = useGameStore((s) => s.toggleGameSelection);
   const clearSelection = useGameStore((s) => s.clearSelection);
   const isSelected = useGameStore((s) => !!s.selectedGameIds[game.appid]);
-  const categories = useCategoryStore((s) => categoriesForGame(s.collections, game.appid));
   const t = useT();
   const status = useStatusStore((s) => s.statuses[game.appid] ?? "none");
   const statusMeta = STATUS_META[status];
   const statusLabel = t(`status.${status}`);
   const isFamilyShared = useFamilyStore((s) => s.isFamilyShared(game.appid));
-  const rating = useSteamRatingsStore((s) => s.ratings[game.appid]);
   const protonDb = useProtonDbStore((s) => s.summaries[game.appid]);
-  const hltbTimeMode = useSettingsStore((s) => s.hltbTimeMode);
-  const hltbHours = useHltbStore((s) => getHltbHours(s.data[game.appid], hltbTimeMode));
-  const hasReviews = !!rating && rating.total_reviews > 0;
-  const reviewTone = rating ? steamReviewTone(rating) : null;
+  const { custom } = useListColumns();
   const labels = useGameLabels(game);
-  const tags = useTagsStore((s) => s.tags[game.appid]) ?? [];
-  const visibleCategories = categories.slice(0, tags.length ? 1 : 3);
-  const visibleTags = tags.slice(0, categories.length ? 1 : 2);
-  const extra = categories.length + tags.length - visibleCategories.length - visibleTags.length;
-  const allLabels = [...categories.map((category) => category.name), ...tags.map((tag) => `#${tag}`)].join(", ");
 
   const handleClick = (e: React.MouseEvent | React.KeyboardEvent) => {
     e.stopPropagation();
@@ -473,7 +413,7 @@ const GameListRow = memo(function GameListRow({
           : "hover:bg-repressurizer-surface-hover"
       }`}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+      <div style={nameCellStyle(custom)} className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
         <Tooltip className="min-w-[45%] flex-1 truncate text-sm text-repressurizer-text" content={labels.title}>
           {game.name || `#${game.appid}`}
         </Tooltip>
@@ -504,35 +444,7 @@ const GameListRow = memo(function GameListRow({
           </span>
         )}
       </div>
-      <span
-        className={`${LIST_COLUMNS.reviews} truncate text-xs ${reviewTone ? STEAM_REVIEW_TONE_CLASS[reviewTone] : "text-repressurizer-text-faint"}`}
-        title={hasReviews ? `${rating.positive_percentage ?? 0}% · ${fullNumber.format(rating.total_reviews)}` : undefined}
-      >
-        {hasReviews ? rating.review_score_desc || `${rating.positive_percentage ?? 0}%` : "—"}
-      </span>
-      <span className={`${LIST_COLUMNS.reviewCount} font-mono text-xs tabular-nums text-repressurizer-text-faint`}>
-        {hasReviews ? compactNumber.format(rating.total_reviews) : "—"}
-      </span>
-      <span className={`${LIST_COLUMNS.hltb} font-mono text-xs tabular-nums text-repressurizer-text-faint`}>
-        {hltbHours != null ? formatListHours(hltbHours) : "—"}
-      </span>
-      <span className={`${LIST_COLUMNS.playtime} inline-flex items-center justify-end gap-1 font-mono text-xs text-repressurizer-text-faint tabular-nums`}>
-        <Clock size={11} />
-        {labels.playtime}
-      </span>
-      <div className={LIST_COLUMNS.collections} title={allLabels || undefined}>
-        {visibleCategories.map((cat) => (
-          <span key={cat.key} className="min-w-0 truncate rounded-md bg-repressurizer-accent/10 px-1.5 py-0.5 text-xs text-repressurizer-text">
-            {cat.name}
-          </span>
-        ))}
-        {visibleTags.map((tag) => (
-          <span key={tag} className="min-w-0 truncate text-xs text-repressurizer-text-muted">#{tag}</span>
-        ))}
-        {extra > 0 && (
-          <span className="shrink-0 font-mono text-xs text-repressurizer-text-muted">+{extra}</span>
-        )}
-      </div>
+      <GameListCells game={game} />
       <GameQuickActions game={game} details={t("context.viewDetails")} saves={labels.saves} onDetails={onDoubleClick} />
     </div>
   );
